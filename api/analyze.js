@@ -1,7 +1,7 @@
 /**
  * Vercel Serverless Function: POST /api/analyze
  *
- * Body: { imageBase64?: string, mimeType?: string, text?: string }
+ * Body: { imageBase64?: string, mimeType?: string, text?: string, userMemory?: Array<{ name, kcal, protein, carbs, fat }> }
  * Returns: { name: string, kcal: int, protein: int, carbs: int, fat: int }
  *
  * Zero dependencies — uses the native fetch of the Node.js runtime.
@@ -12,9 +12,10 @@ const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 const MAX_IMAGE_CHARS = 4_000_000; // ~3 MB binary; Vercel's body limit is 4.5 MB
 const MAX_TEXT_CHARS = 1000;
+const MAX_MEMORY_ITEMS = 50;
 const UPSTREAM_TIMEOUT_MS = 45_000;
 
-const SYSTEM_INSTRUCTION = `Du bist ein präziser Ernährungsanalyst.
+const BASE_SYSTEM_INSTRUCTION = `Du bist ein präziser Ernährungsanalyst.
 Aufgabe: Schätze Kalorien und Makronährstoffe der gezeigten bzw. beschriebenen Mahlzeit so genau wie möglich.
 
 Regeln:
@@ -66,6 +67,7 @@ export default async function handler(req, res) {
   const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT_CHARS) : '';
   let imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
   let mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
+  const userMemory = sanitizeMemory(body.userMemory);
 
   // Accept data URLs as well ("data:image/jpeg;base64,....")
   const dataUrl = /^data:([\w/+.-]+);base64,/i.exec(imageBase64);
@@ -106,10 +108,13 @@ export default async function handler(req, res) {
   }
   parts.push({ text: prompt });
 
+  const systemInstruction = buildSystemInstruction(userMemory);
+
   const payload = {
-    systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+    systemInstruction: { parts: [{ text: systemInstruction }] },
     contents: [{ role: 'user', parts }],
     generationConfig: {
+      temperature: 0,
       responseMimeType: 'application/json',
       responseJsonSchema: RESPONSE_SCHEMA,
     },
@@ -176,6 +181,36 @@ export default async function handler(req, res) {
   }
 
   return res.status(200).json(result);
+}
+
+/** Sanitize userMemory array into compact, bounded entries. */
+function sanitizeMemory(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const out = [];
+  for (const item of raw) {
+    if (out.length >= MAX_MEMORY_ITEMS) break;
+    const clean = sanitize(item);
+    if (clean && clean.name && clean.name !== 'Mahlzeit') {
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+/** Append saved user meals to the system prompt when present. */
+function buildSystemInstruction(userMemory) {
+  if (!userMemory.length) return BASE_SYSTEM_INSTRUCTION;
+  const lines = userMemory.map(
+    (m) => `- ${JSON.stringify(m.name)}: kcal=${m.kcal}, protein=${m.protein}g, carbs=${m.carbs}g, fat=${m.fat}g`,
+  );
+  return `${BASE_SYSTEM_INSTRUCTION}
+
+KI-Gedächtnis des Nutzers (persönlich gespeicherte Referenz-Mahlzeiten):
+${lines.join('\n')}
+
+Wichtige Regel zum KI-Gedächtnis:
+- Wenn das Foto oder der Text eindeutig zu einer der oben gespeicherten Mahlzeiten passt (auch bei leichter Schreibvariante oder gleicher Zubereitung/Produkt), MUSS du die exakt gespeicherten Werte des Nutzers (name, kcal, protein, carbs, fat) priorisieren und übernehmen statt neu zu schätzen.
+- Wenn der Nutzer ausdrücklich eine abweichende Menge nennt (z. B. "2x", "halbe Portion", "doppelt"), skaliere die gespeicherten Referenzwerte proportional und runde auf ganze Zahlen.`;
 }
 
 /** Parse JSON, tolerating code fences or surrounding prose. */

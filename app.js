@@ -2,11 +2,18 @@
 'use strict';
 
 (() => {
+  // Feature-detect native <input type="checkbox" switch> (Safari 17.4+); CSS fallback for others.
+  if (!('switch' in HTMLInputElement.prototype)) {
+    document.documentElement.classList.add('no-native-switch');
+  }
+
   // ---------------------------------------------------------------------------
   // Constants & helpers
   // ---------------------------------------------------------------------------
   const DEFAULT_TARGETS = Object.freeze({ kcal: 3000, protein: 180, carbs: 350, fat: 95 });
   const TARGETS_KEY = 'ft-targets';
+  const MEMORY_KEY = 'ft-memory';
+  const MAX_MEMORY_ITEMS = 50;
   const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
   const IMG_MAX_W = 1024;
   const IMG_MAX_H = 1366;
@@ -20,6 +27,7 @@
   const pad = (n) => String(n).padStart(2, '0');
   const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const normName = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const clampInt = (v, min, max) => {
     const n = Math.round(Number(String(v).replace(',', '.')));
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : null;
@@ -99,6 +107,76 @@
   }
 
   // ---------------------------------------------------------------------------
+  // KI-Gedächtnis (User Memory in localStorage)
+  // ---------------------------------------------------------------------------
+  function getMemory() {
+    const raw = store.read(MEMORY_KEY, []);
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const name = typeof item.name === 'string' ? item.name.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+      const key = normName(name);
+      if (!key || seen.has(key)) continue;
+      const kcal = clampInt(item.kcal, 0, 20000);
+      const protein = clampInt(item.protein, 0, 2000);
+      const carbs = clampInt(item.carbs, 0, 2000);
+      const fat = clampInt(item.fat, 0, 2000);
+      if ([kcal, protein, carbs, fat].some((v) => v === null)) continue;
+      seen.add(key);
+      out.push({ name, kcal, protein, carbs, fat });
+      if (out.length >= MAX_MEMORY_ITEMS) break;
+    }
+    return out;
+  }
+
+  function saveMemory(list) {
+    if (list.length === 0) {
+      try {
+        localStorage.removeItem(MEMORY_KEY);
+      } catch {
+        /* ignore */
+      }
+      return true;
+    }
+    return store.write(MEMORY_KEY, list.slice(0, MAX_MEMORY_ITEMS));
+  }
+
+  function isRemembered(name) {
+    const key = normName(name);
+    if (!key) return false;
+    return getMemory().some((m) => normName(m.name) === key);
+  }
+
+  function upsertMemory(entry, previousName = null) {
+    const list = getMemory();
+    const key = normName(entry.name);
+    const prevKey = previousName ? normName(previousName) : null;
+    const filtered = list.filter((m) => {
+      const k = normName(m.name);
+      return k !== key && (!prevKey || k !== prevKey);
+    });
+    filtered.unshift({
+      name: entry.name.slice(0, 80),
+      kcal: entry.kcal,
+      protein: entry.protein,
+      carbs: entry.carbs,
+      fat: entry.fat,
+    });
+    return saveMemory(filtered);
+  }
+
+  function removeMemory(name) {
+    const key = normName(name);
+    const list = getMemory();
+    const idx = list.findIndex((m) => normName(m.name) === key);
+    if (idx === -1) return null;
+    const [removed] = list.splice(idx, 1);
+    return saveMemory(list) ? removed : null;
+  }
+
+  // ---------------------------------------------------------------------------
   // Toast (rendered in the top layer via popover so it shows above modal sheets)
   // ---------------------------------------------------------------------------
   const toastEl = $('#toast');
@@ -135,14 +213,12 @@
     toastAction.textContent = actionLabel;
 
     if (supportsPopover) {
-      // Re-show so it is stacked above any dialog opened after it.
       if (toastEl.matches(':popover-open')) toastEl.hidePopover();
       toastEl.showPopover();
     } else {
       (document.querySelector('dialog[open]') || document.body).append(toastEl);
       toastEl.hidden = false;
     }
-    // Restart the entrance animation.
     toastEl.style.animation = 'none';
     void toastEl.offsetWidth;
     toastEl.style.animation = '';
@@ -233,7 +309,6 @@
   function setBar(bar, value, target) {
     const p = target > 0 ? value / target : 0;
     bar.style.setProperty('--p', Math.min(1, Math.max(0, p)).toFixed(4));
-    bar.classList.toggle('over', p > 1.1);
   }
 
   function renderToday() {
@@ -241,6 +316,7 @@
     const t = getTargets();
     const meals = getDay(renderedDay).sort((a, b) => (a.ts || 0) - (b.ts || 0));
     const sum = sumMeals(meals);
+    const memSet = new Set(getMemory().map((m) => normName(m.name)));
 
     el.todayLabel.textContent = dayFmt.format(new Date());
     el.kcalEaten.textContent = fmt(sum.kcal);
@@ -257,20 +333,23 @@
     }
 
     el.mealList.innerHTML = meals
-      .map(
-        (m) => `
+      .map((m) => {
+        const memBadge = memSet.has(normName(m.name))
+          ? '<span class="meal-mem" title="Im KI-Gedächtnis" aria-label="Im KI-Gedächtnis"><svg aria-hidden="true"><use href="#i-spark"/></svg></span>'
+          : '';
+        return `
       <li class="meal" data-id="${esc(m.id)}">
         <button type="button" class="meal-main" data-action="edit" aria-label="${esc(m.name)} bearbeiten">
           <span class="meal-name">${esc(m.name)}</span>
           <span class="meal-kcal">${fmt(m.kcal)} kcal</span>
-          <span class="meal-meta">${timeLabel(m.ts)}</span>
-          <span class="meal-macros"><span class="p">P ${fmt(m.protein)}</span> · <span class="c">C ${fmt(m.carbs)}</span> · <span class="f">F ${fmt(m.fat)}</span></span>
+          <span class="meal-meta">${timeLabel(m.ts)}${memBadge}</span>
+          <span class="meal-macros">P ${fmt(m.protein)} · C ${fmt(m.carbs)} · F ${fmt(m.fat)}</span>
         </button>
-        <button type="button" class="icon-btn" data-action="delete" aria-label="${esc(m.name)} löschen">
+        <button type="button" class="icon-btn icon-btn-delete" data-action="delete" aria-label="${esc(m.name)} löschen">
           <svg aria-hidden="true"><use href="#i-trash"/></svg>
         </button>
-      </li>`,
-      )
+      </li>`;
+      })
       .join('');
     el.emptyState.hidden = meals.length > 0;
   }
@@ -309,19 +388,24 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Edit meal
+  // Edit meal (+ "Für KI merken")
   // ---------------------------------------------------------------------------
   const editSheet = $('#editSheet');
   const editForm = $('#editForm');
   let editingId = null;
+  let editingOrigName = '';
+  let editingWasRemembered = false;
   setupSheet(editSheet);
 
   function openEdit(id) {
     const meal = getDay(renderedDay).find((m) => m.id === id);
     if (!meal) return;
     editingId = id;
+    editingOrigName = meal.name;
+    editingWasRemembered = isRemembered(meal.name);
     editForm.elements.name.value = meal.name;
     for (const k of ['kcal', 'protein', 'carbs', 'fat']) editForm.elements[k].value = Math.round(meal[k] || 0);
+    editForm.elements.remember.checked = editingWasRemembered;
     editSheet.showModal();
   }
 
@@ -345,11 +429,24 @@
       editSheet.close();
       return;
     }
-    Object.assign(meal, { name: name.slice(0, 80) }, vals);
+    const cleanName = name.slice(0, 80);
+    Object.assign(meal, { name: cleanName }, vals);
     if (!saveDay(renderedDay, meals)) return;
+
+    const remember = !!f.remember.checked;
+    let feedback = 'Gespeichert';
+    if (remember) {
+      if (upsertMemory({ name: cleanName, ...vals }, editingWasRemembered ? editingOrigName : null)) {
+        feedback = 'Gespeichert & für KI gemerkt';
+      }
+    } else if (editingWasRemembered) {
+      removeMemory(editingOrigName);
+      feedback = 'Gespeichert · aus KI-Gedächtnis entfernt';
+    }
+
     editSheet.close();
     renderToday();
-    toast('Gespeichert');
+    toast(feedback);
   });
 
   $('#editDelete').addEventListener('click', () => {
@@ -359,18 +456,59 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Settings (daily targets)
+  // Settings (daily targets + KI-Gedächtnis)
   // ---------------------------------------------------------------------------
   const settingsSheet = $('#settingsSheet');
   const settingsForm = $('#settingsForm');
+  const memoryList = $('#memoryList');
+  const memoryEmpty = $('#memoryEmpty');
+  const memoryCount = $('#memoryCount');
   setupSheet(settingsSheet);
 
   function fillTargets(t) {
     for (const k of ['kcal', 'protein', 'carbs', 'fat']) settingsForm.elements[k].value = t[k];
   }
 
+  function renderMemory() {
+    const list = getMemory();
+    memoryCount.textContent = String(list.length);
+    memoryList.innerHTML = list
+      .map(
+        (m) => `
+      <li class="memory-item">
+        <div class="memory-info">
+          <span class="memory-name">${esc(m.name)}</span>
+          <span class="memory-vals">${fmt(m.kcal)} kcal · P ${fmt(m.protein)} · C ${fmt(m.carbs)} · F ${fmt(m.fat)}</span>
+        </div>
+        <button type="button" class="icon-btn icon-btn-delete" data-del-memory="${esc(m.name)}" aria-label="${esc(m.name)} aus KI-Gedächtnis löschen">
+          <svg aria-hidden="true"><use href="#i-trash"/></svg>
+        </button>
+      </li>`,
+      )
+      .join('');
+    memoryEmpty.hidden = list.length > 0;
+  }
+
+  memoryList.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-del-memory]');
+    if (!btn) return;
+    const removed = removeMemory(btn.dataset.delMemory);
+    if (!removed) return;
+    renderMemory();
+    renderToday();
+    toast(`„${removed.name}“ vergessen`, {
+      actionLabel: 'Rückgängig',
+      onAction: () => {
+        upsertMemory(removed);
+        renderMemory();
+        renderToday();
+      },
+    });
+  });
+
   $('#openSettings').addEventListener('click', () => {
     fillTargets(getTargets());
+    renderMemory();
     settingsSheet.showModal();
   });
 
@@ -479,7 +617,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Analyze flow (Foto / Text)
+  // Analyze flow (Foto / Text + userMemory injection)
   // ---------------------------------------------------------------------------
   const analyzeSheet = $('#analyzeSheet');
   const analyzeForm = $('#analyzeForm');
@@ -493,7 +631,7 @@
   setupSheet(analyzeSheet);
 
   let pendingImage = null; // { base64, mimeType, dataUrl }
-  let inFlight = null; // { controller, userCancelled }
+  let inFlight = null; // { controller, userCancelled, timedOut }
 
   function setLoading(on) {
     analyzeBtn.disabled = on;
@@ -521,7 +659,6 @@
       analyzeText.placeholder = "z.B. 2 Cheeseburger von McDonald's";
     }
     if (!analyzeSheet.open) analyzeSheet.showModal();
-    // Text: focus synchronously inside the tap gesture so iOS opens the keyboard.
     if (mode === 'text') analyzeText.focus();
     else analyzeBtn.focus({ focusVisible: false });
   }
@@ -567,7 +704,7 @@
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#000000'; // flatten transparency for JPEG on dark surface
+      ctx.fillStyle = '#000000'; // flatten transparency for JPEG on OLED dark surface
       ctx.fillRect(0, 0, w, h);
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, w, h);
@@ -581,7 +718,6 @@
     }
   }
 
-  // Enter submits (Shift+Enter = newline) for a fast flow.
   analyzeText.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -630,7 +766,9 @@
     setLoading(true);
 
     try {
+      const userMemory = getMemory();
       const body = { text };
+      if (userMemory.length > 0) body.userMemory = userMemory;
       if (pendingImage) {
         body.imageBase64 = pendingImage.base64;
         body.mimeType = pendingImage.mimeType;
@@ -672,7 +810,7 @@
       else renderToday();
       toast(`${entry.name} · ${fmt(entry.kcal)} kcal hinzugefügt`);
     } catch (err) {
-      if (job.userCancelled) return; // user closed the sheet on purpose
+      if (job.userCancelled) return;
       let msg;
       if (job.timedOut) msg = 'Zeitüberschreitung – die Analyse dauert zu lange. Bitte erneut versuchen.';
       else if (err instanceof TypeError) msg = 'Netzwerkfehler – bitte Verbindung prüfen.';
@@ -699,15 +837,14 @@
   });
   setInterval(refreshIfNewDay, 60_000);
 
-  // Sync across tabs / windows.
   window.addEventListener('storage', () => {
     renderToday();
     if (!$('#view-report').hidden) renderReport();
+    if (settingsSheet.open) renderMemory();
   });
 
   renderToday();
 
-  // Offline app shell (never caches /api).
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('SW registration failed', err));
