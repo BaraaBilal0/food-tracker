@@ -21,4 +21,4 @@ Vanilla HTML/CSS/JS + eine Vercel Serverless Function – kein Build-Schritt, ke
 | `sw.js` | Offline-App-Shell (API wird nie gecacht) |
 | `manifest.json`, `icons/` | PWA-Manifest und App-Icons |
 
-Daten bleiben ausschließlich lokal im Browser gespeichert.
+Daten bleiben ausschließlich lokal im Browser gespeichert. 
