@@ -1028,6 +1028,25 @@
     return false;
   }
 
+  /** Compute active sheet overlay top/height overrides when iOS visualViewport shrinks for the software keyboard. */
+  function computeSheetViewportStyle(vvHeight, vvOffsetTop, layoutHeight) {
+    if (!Number.isFinite(vvHeight) || vvHeight <= 0) {
+      return { constrained: false, top: '', height: '', bottom: '' };
+    }
+    const offsetTop = Math.max(0, Math.round(Number.isFinite(vvOffsetTop) ? vvOffsetTop : 0));
+    const safeLayout = Number.isFinite(layoutHeight) && layoutHeight > 0 ? layoutHeight : vvHeight;
+    const kbDelta = safeLayout - vvHeight;
+    if (kbDelta > 40 || offsetTop > 0) {
+      return {
+        constrained: true,
+        top: `${offsetTop}px`,
+        height: `${Math.round(vvHeight)}px`,
+        bottom: 'auto',
+      };
+    }
+    return { constrained: false, top: '', height: '', bottom: '' };
+  }
+
   // Expose pure functions for automated Node unit verification
   if (typeof globalThis !== 'undefined') {
     globalThis.__KALORIEN_CORE__ = {
@@ -1039,6 +1058,7 @@
       evaluateDaySwipe,
       computeSheetDragFrame,
       shouldDismissSheetDrag,
+      computeSheetViewportStyle,
       normalizeMealBase,
       rescaleFromBase,
       rescaleByPercent,
@@ -1290,7 +1310,7 @@
     toastMsg.textContent = message;
     toastEl.classList.toggle('error', error);
     toastEl.setAttribute('aria-live', error ? 'assertive' : 'polite');
-    const openSheetEl = document.querySelector('dialog.sheet.open:not([data-closing])');
+    const openSheetEl = document.querySelector('.sheet-overlay.is-open:not([data-closing])');
     toastEl.classList.toggle('in-sheet', !!openSheetEl);
 
     toastActionHandler = onAction;
@@ -1301,7 +1321,6 @@
       if (toastEl.matches(':popover-open')) toastEl.hidePopover();
       toastEl.showPopover();
     } else {
-      (openSheetEl || document.body).append(toastEl);
       toastEl.hidden = false;
     }
     toastEl.style.animation = 'none';
@@ -1318,138 +1337,217 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Centralized Body Scroll Lock & Native iOS / Vaul-Style Bottom Sheets
+  // Fixed Div Bottom Sheets, Clean Overflow Scroll Lock & iOS visualViewport Sync
   // ---------------------------------------------------------------------------
   let bodyScrollLocked = false;
-  let savedScrollY = 0;
   const activeSheets = new Set();
 
   function lockBodyScroll() {
     if (bodyScrollLocked) return;
-    savedScrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
     bodyScrollLocked = true;
-    document.documentElement.style.setProperty('--scroll-y', `${savedScrollY}px`);
-    document.body.style.position = 'fixed';
-    document.body.style.top = `-${savedScrollY}px`;
-    document.body.style.left = '0';
-    document.body.style.right = '0';
-    document.body.style.width = '100%';
-    document.body.style.overflow = 'hidden';
+    document.documentElement.classList.add('sheet-scroll-lock');
+    document.body.classList.add('sheet-scroll-lock');
   }
 
   function unlockBodyScroll() {
     if (!bodyScrollLocked) return;
-    const restoreY = savedScrollY;
     bodyScrollLocked = false;
-    document.body.style.position = '';
-    document.body.style.top = '';
-    document.body.style.left = '';
-    document.body.style.right = '';
-    document.body.style.width = '';
-    document.body.style.overflow = '';
-    document.documentElement.style.removeProperty('--scroll-y');
-    window.scrollTo(0, restoreY);
+    document.documentElement.classList.remove('sheet-scroll-lock');
+    document.body.classList.remove('sheet-scroll-lock');
   }
 
   function prefersReducedMotion() {
     return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  function hasVisiblyOpenSheet() {
-    return !!document.querySelector('dialog.sheet.open:not([data-closing])');
+  function isSheetOpen(sheet) {
+    return !!(
+      sheet &&
+      (sheet.classList.contains('is-open') || sheet.classList.contains('is-mounting')) &&
+      sheet.dataset.closing !== '1'
+    );
   }
 
-  function syncDepthClass() {
-    document.documentElement.classList.toggle('sheet-open', hasVisiblyOpenSheet());
+  function hasAnySheetMounted() {
+    return activeSheets.size > 0 || !!document.querySelector('.sheet-overlay.is-open, .sheet-overlay.is-mounting');
   }
 
-  function openSheet(dialog) {
-    if (!dialog) return;
-    if (dialog._closeTimer) {
-      clearTimeout(dialog._closeTimer);
-      dialog._closeTimer = 0;
-    }
-    const panel = $('.sheet-panel', dialog);
-    const backdrop = $('.sheet-backdrop', dialog);
-    const body = $('.sheet-body', dialog);
+  function resetSheetViewport(sheet) {
+    if (!sheet) return;
+    sheet.style.top = '';
+    sheet.style.height = '';
+    sheet.style.bottom = '';
+  }
 
-    if (dialog._onCloseTransitionEnd && panel) {
-      panel.removeEventListener('transitionend', dialog._onCloseTransitionEnd);
-      dialog._onCloseTransitionEnd = null;
+  function syncSheetViewport(sheet) {
+    if (!sheet) return;
+    const vv = window.visualViewport;
+    if (!vv) {
+      resetSheetViewport(sheet);
+      return;
     }
-    delete dialog.dataset.closing;
+    const layoutH = window.innerHeight || document.documentElement.clientHeight || vv.height;
+    const vp = computeSheetViewportStyle(vv.height, vv.offsetTop, layoutH);
+    sheet.style.top = vp.top;
+    sheet.style.height = vp.height;
+    sheet.style.bottom = vp.bottom;
+  }
 
-    dialog.classList.remove('dragging');
+  function syncAllOpenSheetsViewport() {
+    activeSheets.forEach((sheet) => syncSheetViewport(sheet));
+  }
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncAllOpenSheetsViewport);
+    window.visualViewport.addEventListener('scroll', syncAllOpenSheetsViewport);
+  }
+
+  function clearSheetTimers(sheet) {
+    if (sheet._closeTimer) {
+      clearTimeout(sheet._closeTimer);
+      sheet._closeTimer = 0;
+    }
+    if (sheet._springTimer) {
+      clearTimeout(sheet._springTimer);
+      sheet._springTimer = 0;
+    }
+    if (sheet._openRaf1) {
+      cancelAnimationFrame(sheet._openRaf1);
+      sheet._openRaf1 = 0;
+    }
+    if (sheet._openRaf2) {
+      cancelAnimationFrame(sheet._openRaf2);
+      sheet._openRaf2 = 0;
+    }
+  }
+
+  function openSheet(sheet) {
+    if (!sheet) return;
+    clearSheetTimers(sheet);
+
+    const panel = $('.sheet-panel', sheet);
+    const backdrop = $('.sheet-backdrop', sheet);
+    const body = $('.sheet-body', sheet);
+
+    if (sheet._onCloseTransitionEnd && panel) {
+      panel.removeEventListener('transitionend', sheet._onCloseTransitionEnd);
+      sheet._onCloseTransitionEnd = null;
+    }
+    delete sheet.dataset.closing;
+
+    sheet.classList.remove('dragging', 'spring-back');
     if (panel) panel.style.transform = '';
     if (backdrop) backdrop.style.opacity = '';
+    sheet.scrollTop = 0;
     if (body) body.scrollTop = 0;
 
-    activeSheets.add(dialog);
-    lockBodyScroll();
-
-    if (!dialog.open) dialog.showModal();
-    // Force initial off-screen paint so the spring-in transition always plays
-    if (panel) void panel.offsetHeight;
-    dialog.classList.add('open');
-    syncDepthClass();
-  }
-
-  function closeSheet(dialog) {
-    if (!dialog || !dialog.open) return;
-    if (dialog.dataset.closing === '1') return;
-
-    dialog.dataset.closing = '1';
-
-    // Dismiss iOS keyboard immediately as sheet starts sliding down
+    // Never auto-focus the close X button; blur external trigger button cleanly
     const active = document.activeElement;
-    if (active && dialog.contains(active) && typeof active.blur === 'function') {
+    if (active && !sheet.contains(active) && typeof active.blur === 'function') {
       active.blur();
     }
 
-    const panel = $('.sheet-panel', dialog);
-    const backdrop = $('.sheet-backdrop', dialog);
-    const wasDragging = dialog.classList.contains('dragging');
+    activeSheets.delete(sheet);
+    activeSheets.add(sheet);
+    lockBodyScroll();
+    syncSheetViewport(sheet);
 
-    dialog.classList.remove('dragging');
-    dialog.classList.remove('open');
-    syncDepthClass();
+    sheet.setAttribute('aria-hidden', 'false');
+    sheet.classList.add('is-mounting');
+
+    // Double requestAnimationFrame guarantees iOS Safari paints the off-screen start frame before sliding up
+    sheet._openRaf1 = requestAnimationFrame(() => {
+      sheet._openRaf1 = 0;
+      sheet._openRaf2 = requestAnimationFrame(() => {
+        sheet._openRaf2 = 0;
+        if (sheet.dataset.closing === '1') return;
+        sheet.classList.add('is-open');
+      });
+    });
+  }
+
+  function closeSheet(sheet) {
+    if (!sheet) return;
+    const mounted = sheet.classList.contains('is-open') || sheet.classList.contains('is-mounting');
+    if (!mounted || sheet.dataset.closing === '1') return;
+
+    clearSheetTimers(sheet);
+    sheet.dataset.closing = '1';
+
+    // Dismiss iOS keyboard immediately as sheet begins sliding down
+    const active = document.activeElement;
+    if (active && sheet.contains(active) && typeof active.blur === 'function') {
+      active.blur();
+    }
+
+    const panel = $('.sheet-panel', sheet);
+    const backdrop = $('.sheet-backdrop', sheet);
+    const wasDragging = sheet.classList.contains('dragging');
+
+    sheet.classList.remove('dragging', 'spring-back', 'is-open');
 
     if (wasDragging && panel) {
-      // Reflow from finger's dragged offset before transitioning smoothly off-screen
+      // Reflow from finger's dragged offset so it slides smoothly off-screen
       void panel.offsetHeight;
     }
     if (panel) panel.style.transform = '';
     if (backdrop) backdrop.style.opacity = '';
 
     const finishClose = () => {
-      if (dialog._closeTimer) {
-        clearTimeout(dialog._closeTimer);
-        dialog._closeTimer = 0;
+      if (sheet._closeTimer) {
+        clearTimeout(sheet._closeTimer);
+        sheet._closeTimer = 0;
       }
-      if (dialog._onCloseTransitionEnd && panel) {
-        panel.removeEventListener('transitionend', dialog._onCloseTransitionEnd);
-        dialog._onCloseTransitionEnd = null;
+      if (sheet._onCloseTransitionEnd && panel) {
+        panel.removeEventListener('transitionend', sheet._onCloseTransitionEnd);
+        sheet._onCloseTransitionEnd = null;
       }
-      if (dialog.dataset.closing !== '1') return;
-      delete dialog.dataset.closing;
-      activeSheets.delete(dialog);
-      if (dialog.open) dialog.close();
-      if (activeSheets.size === 0 && !document.querySelector('dialog.sheet[open]')) {
+      if (sheet.dataset.closing !== '1') return;
+      delete sheet.dataset.closing;
+      sheet.classList.remove('is-mounting', 'is-open', 'dragging', 'spring-back');
+      sheet.setAttribute('aria-hidden', 'true');
+      resetSheetViewport(sheet);
+      activeSheets.delete(sheet);
+      if (activeSheets.size === 0) {
         unlockBodyScroll();
       }
-      syncDepthClass();
+      sheet.dispatchEvent(new Event('close'));
     };
 
-    const durationMs = prefersReducedMotion() ? 120 : 300;
+    const durationMs = prefersReducedMotion() ? 120 : 340;
     if (panel) {
-      dialog._onCloseTransitionEnd = (ev) => {
+      sheet._onCloseTransitionEnd = (ev) => {
         if (ev.target !== panel) return;
         if (ev.propertyName !== 'transform' && ev.propertyName !== 'opacity') return;
         finishClose();
       };
-      panel.addEventListener('transitionend', dialog._onCloseTransitionEnd);
+      panel.addEventListener('transitionend', sheet._onCloseTransitionEnd);
     }
-    dialog._closeTimer = setTimeout(finishClose, durationMs);
+    sheet._closeTimer = setTimeout(finishClose, durationMs);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || activeSheets.size === 0) return;
+    const topSheet = Array.from(activeSheets).at(-1);
+    if (topSheet) {
+      e.preventDefault();
+      closeSheet(topSheet);
+    }
+  });
+
+  function findScrollableContainer(target, stopAt) {
+    let node = target;
+    while (node && node !== stopAt) {
+      if (node.nodeType === 1) {
+        const style = getComputedStyle(node);
+        const canScrollY = style.overflowY === 'auto' || style.overflowY === 'scroll';
+        if (canScrollY && node.scrollHeight > node.clientHeight + 1) {
+          return node;
+        }
+      }
+      node = node.parentElement;
+    }
+    return null;
   }
 
   function isAnyScrollableAncestorScrolled(target, stopAt) {
@@ -1457,48 +1555,29 @@
     while (node && node !== stopAt) {
       if (node.nodeType === 1) {
         const style = getComputedStyle(node);
-        const scrollableY =
-          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-          node.scrollHeight > node.clientHeight + 1;
-        if (scrollableY && node.scrollTop > 0) return true;
+        const canScrollY = style.overflowY === 'auto' || style.overflowY === 'scroll';
+        if (canScrollY && node.scrollHeight > node.clientHeight + 1 && node.scrollTop > 0) {
+          return true;
+        }
       }
       node = node.parentElement;
     }
     return false;
   }
 
-  function setupSheet(dialog) {
-    const backdrop = $('.sheet-backdrop', dialog);
-    const panel = $('.sheet-panel', dialog);
-    const handleArea = $('.sheet-handle-area', dialog);
-    const sheetBody = $('.sheet-body', dialog);
+  function setupSheet(sheet) {
+    const backdrop = $('.sheet-backdrop', sheet);
+    const panel = $('.sheet-panel', sheet);
+    const handleArea = $('.sheet-handle-area', sheet);
+    const sheetBody = $('.sheet-body', sheet);
 
-    $$('[data-close]', dialog).forEach((btn) =>
-      btn.addEventListener('click', () => closeSheet(dialog)),
+    $$('[data-close]', sheet).forEach((btn) =>
+      btn.addEventListener('click', () => closeSheet(sheet)),
     );
 
-    // Route Escape / closedby light-dismiss through animated closeSheet
-    dialog.addEventListener('cancel', (event) => {
-      event.preventDefault();
-      closeSheet(dialog);
-    });
-
-    // Safety cleanup if dialog is ever closed directly
-    dialog.addEventListener('close', () => {
-      dialog.classList.remove('open', 'dragging');
-      delete dialog.dataset.closing;
-      if (panel) panel.style.transform = '';
-      if (backdrop) backdrop.style.opacity = '';
-      activeSheets.delete(dialog);
-      if (activeSheets.size === 0 && !document.querySelector('dialog.sheet[open]')) {
-        unlockBodyScroll();
-      }
-      syncDepthClass();
-    });
-
-    // Backdrop tap-to-dismiss + hard touchmove block (prevents iOS rubber-band behind sheet)
+    // Backdrop tap-to-dismiss + hard touchmove block so background never moves
     if (backdrop) {
-      backdrop.addEventListener('click', () => closeSheet(dialog));
+      backdrop.addEventListener('click', () => closeSheet(sheet));
       backdrop.addEventListener(
         'touchmove',
         (event) => {
@@ -1507,37 +1586,28 @@
         { passive: false },
       );
     }
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) closeSheet(dialog);
-    });
 
-    // Vaul-style 1:1 swipe-down-to-dismiss on header/handle or scrolled-to-top sheet body
     if (!panel) return;
     let drag = null;
 
     panel.addEventListener(
       'touchstart',
       (e) => {
-        if (e.touches.length !== 1 || !dialog.classList.contains('open') || dialog.dataset.closing === '1') {
+        if (e.touches.length !== 1 || !sheet.classList.contains('is-open') || sheet.dataset.closing === '1') {
           drag = null;
           return;
         }
         const target = e.target;
         const fromHandle = !!(handleArea && handleArea.contains(target));
-        if (!fromHandle && target.closest('input, textarea, select')) {
-          drag = null;
-          return;
-        }
-        if (!fromHandle && isAnyScrollableAncestorScrolled(target, panel)) {
-          drag = null;
-          return;
-        }
+        const inField = !fromHandle && !!target.closest('input, textarea, select');
         const t = e.touches[0];
         const now = performance.now();
         drag = {
           fromHandle,
+          inField,
           startX: t.clientX,
           startY: t.clientY,
+          moveY: t.clientY,
           lastY: t.clientY,
           prevY: t.clientY,
           lastTime: now,
@@ -1561,26 +1631,55 @@
         const t = e.touches[0];
         const dx = t.clientX - drag.startX;
         const dy = t.clientY - drag.startY;
+        const stepDy = t.clientY - drag.moveY;
+        drag.moveY = t.clientY;
 
         if (!drag.active) {
-          if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+          // Horizontal scroll inside chip bar etc. -> yield cleanly
+          if (!drag.fromHandle && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
             drag.aborted = true;
             return;
           }
+
           if (drag.fromHandle) {
+            if (e.cancelable) e.preventDefault();
             if (Math.abs(dy) < 6) return;
+            drag.active = true;
+            sheet.classList.remove('spring-back');
+            sheet.classList.add('dragging');
           } else {
-            if (dy <= 6) {
-              if (dy < -6) drag.aborted = true;
-              return;
-            }
-            if ((sheetBody && sheetBody.scrollTop > 0) || isAnyScrollableAncestorScrolled(e.target, panel)) {
-              drag.aborted = true;
-              return;
+            const scroller = findScrollableContainer(e.target, panel);
+            if (!scroller) {
+              // Sheet body does not overflow: block background chaining completely; pull down dismisses
+              if (!drag.inField && dy > 6) {
+                drag.active = true;
+                sheet.classList.remove('spring-back');
+                sheet.classList.add('dragging');
+              } else {
+                if (e.cancelable) e.preventDefault();
+                return;
+              }
+            } else {
+              const atTop = scroller.scrollTop <= 0;
+              const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+
+              if (atTop && dy > 6 && !drag.inField && !isAnyScrollableAncestorScrolled(e.target, panel)) {
+                drag.active = true;
+                sheet.classList.remove('spring-back');
+                sheet.classList.add('dragging');
+              } else if (atTop && stepDy > 0) {
+                if (e.cancelable) e.preventDefault();
+                return;
+              } else if (atBottom && stepDy < 0) {
+                // Prevent overscroll chaining at bottom boundary of scrollable sheet
+                if (e.cancelable) e.preventDefault();
+                return;
+              } else {
+                // Native vertical scrolling inside sheetBody / nested scrollable list
+                return;
+              }
             }
           }
-          drag.active = true;
-          dialog.classList.add('dragging');
         }
 
         if (e.cancelable) e.preventDefault();
@@ -1613,27 +1712,21 @@
       const velocity = (state.lastY - state.prevY) / dt;
 
       if (!cancelled && shouldDismissSheetDrag(dy, velocity)) {
-        closeSheet(dialog);
+        closeSheet(sheet);
       } else {
-        dialog.classList.remove('dragging');
+        sheet.classList.remove('dragging');
+        sheet.classList.add('spring-back');
         panel.style.transform = '';
         if (backdrop) backdrop.style.opacity = '';
+        sheet._springTimer = setTimeout(() => {
+          sheet._springTimer = 0;
+          sheet.classList.remove('spring-back');
+        }, 340);
       }
     };
 
     panel.addEventListener('touchend', () => endDrag(false), { passive: true });
     panel.addEventListener('touchcancel', () => endDrag(true), { passive: true });
-  }
-
-  if (window.visualViewport) {
-    const vv = window.visualViewport;
-    const root = document.documentElement;
-    const updateKb = () => {
-      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      root.style.setProperty('--kb', kb > 80 ? `${Math.round(kb)}px` : '0px');
-    };
-    vv.addEventListener('resize', updateKb);
-    vv.addEventListener('scroll', updateKb);
   }
 
   // ---------------------------------------------------------------------------
@@ -1751,7 +1844,7 @@
     (e) => {
       swipeState = null;
       if (viewTodayEl.hidden || e.touches.length !== 1) return;
-      if (document.querySelector('dialog[open]')) return;
+      if (hasAnySheetMounted()) return;
       const t = e.touches[0];
       if (t.clientX <= SWIPE_EDGE_GUARD_PX) return; // preserve iOS Safari edge-back
       if (isInsideHorizontalScroller(e.target, viewTodayEl)) return;
@@ -1791,7 +1884,7 @@
     (e) => {
       const st = swipeState;
       swipeState = null;
-      if (!st || st.aborted || document.querySelector('dialog[open]')) return;
+      if (!st || st.aborted || hasAnySheetMounted()) return;
       const t = e.changedTouches && e.changedTouches[0];
       const endX = t ? t.clientX : st.lastX;
       const endY = t ? t.clientY : st.lastY;
@@ -3281,7 +3374,7 @@
       if (!hint && scanCanvas) {
         const code = await detectBarcodeWithTimeout(scanCanvas, BARCODE_TIMEOUT_MS);
         const product = code ? await lookupOpenFoodFacts(code) : null;
-        if (!photoStagingSheet.open || photoStagingSheet.dataset.closing === '1') return;
+        if (!isSheetOpen(photoStagingSheet)) return;
         if (product) {
           setStagingLoading(false);
           closeSheet(photoStagingSheet);
@@ -3463,7 +3556,7 @@
     analyzeText.value = '';
     renderMemoryChips('');
     openSheet(analyzeSheet);
-    analyzeText.focus();
+    analyzeText.focus({ preventScroll: true });
   }
 
   analyzeText.addEventListener('input', () => {
@@ -3682,9 +3775,9 @@
 
   window.addEventListener('storage', () => {
     refreshActiveViews();
-    if (settingsSheet.open) renderMemory();
-    if (analyzeSheet.open) renderMemoryChips(analyzeText.value);
-    if (quickLogSheet.open) renderQuickLog();
+    if (isSheetOpen(settingsSheet)) renderMemory();
+    if (isSheetOpen(analyzeSheet)) renderMemoryChips(analyzeText.value);
+    if (isSheetOpen(quickLogSheet)) renderQuickLog();
   });
 
   renderToday();

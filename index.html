@@ -177,14 +177,14 @@
   <input type="file" id="fileInput" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
 
   <!-- Schnell-Log sheet (Häufig / Zuletzt / Gemerkt + live search + 1-tap log) -->
-  <dialog class="sheet" id="quickLogSheet" closedby="any" aria-labelledby="quickLogTitle">
+  <div class="sheet-overlay" id="quickLogSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="quickLogTitle">
     <div class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-panel glass">
       <div class="sheet-handle-area">
         <div class="grabber" aria-hidden="true"></div>
         <div class="sheet-head">
           <h2 id="quickLogTitle">Schnell-Log</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+          <button type="button" class="icon-btn sheet-close-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
       <div class="sheet-body">
@@ -205,17 +205,17 @@
         </div>
       </div>
     </div>
-  </dialog>
+  </div>
 
   <!-- Text sheet (+ 1-Tap KI-Gedächtnis chips) -->
-  <dialog class="sheet" id="analyzeSheet" closedby="any" aria-labelledby="analyzeTitle">
+  <div class="sheet-overlay" id="analyzeSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="analyzeTitle">
     <div class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-panel glass">
       <div class="sheet-handle-area">
         <div class="grabber" aria-hidden="true"></div>
         <div class="sheet-head">
           <h2 id="analyzeTitle">Mahlzeit beschreiben</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+          <button type="button" class="icon-btn sheet-close-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
       <div class="sheet-body">
@@ -231,17 +231,17 @@
         </form>
       </div>
     </div>
-  </dialog>
+  </div>
 
   <!-- Photo Staging Sheet (context note + 4 portion presets BEFORE analysis) -->
-  <dialog class="sheet" id="photoStagingSheet" closedby="any" aria-labelledby="stagingTitle">
+  <div class="sheet-overlay" id="photoStagingSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="stagingTitle">
     <div class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-panel glass">
       <div class="sheet-handle-area">
         <div class="grabber" aria-hidden="true"></div>
         <div class="sheet-head">
           <h2 id="stagingTitle">Foto prüfen</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+          <button type="button" class="icon-btn sheet-close-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
       <div class="sheet-body">
@@ -272,17 +272,17 @@
         </form>
       </div>
     </div>
-  </dialog>
+  </div>
 
   <!-- Multi-Item AI Ergebnis-Sheet (Review + Live Gram Scaling + Grouping) -->
-  <dialog class="sheet" id="reviewSheet" closedby="any" aria-labelledby="reviewTitle">
+  <div class="sheet-overlay" id="reviewSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="reviewTitle">
     <div class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-panel glass">
       <div class="sheet-handle-area">
         <div class="grabber" aria-hidden="true"></div>
         <div class="sheet-head">
           <h2 id="reviewTitle">Ergebnis</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+          <button type="button" class="icon-btn sheet-close-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
       <div class="sheet-body">
@@ -323,10 +323,10 @@
         </form>
       </div>
     </div>
-  </dialog>
+  </div>
 
   <!-- Barcode Portion sheet (OpenFoodFacts hit) -->
-  <dialog class="sheet" id="barcodeSheet" closedby="any" aria-labelledby="barcodeTitle">
+  <div class="sheet-overlay" id="barcodeSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="barcodeTitle">
     <div class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-panel glass">
       <div class="sheet-handle-area">
@@ -339,7 +339,7 @@
             </span>
             <h2 id="barcodeTitle">Produkt</h2>
           </div>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+          <button type="button" class="icon-btn sheet-close-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
       <div class="sheet-body">
@@ -383,17 +383,17 @@
         </form>
       </div>
     </div>
-  </dialog>
+  </div>
 
   <!-- Edit meal / sub-item sheet (+ Live Gram Rescaling) -->
-  <dialog class="sheet" id="editSheet" closedby="any" aria-labelledby="editTitle">
+  <div class="sheet-overlay" id="editSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="editTitle">
     <div class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-panel glass">
       <div class="sheet-handle-area">
         <div class="grabber" aria-hidden="true"></div>
         <div class="sheet-head">
           <h2 id="editTitle">Mahlzeit bearbeiten</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+          <button type="button" class="icon-btn sheet-close-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
       <div class="sheet-body">
@@ -440,17 +440,17 @@
         </form>
       </div>
     </div>
-  </dialog>
+  </div>
 
   <!-- Settings (daily targets + KI-Gedächtnis + Daten & Backup) -->
-  <dialog class="sheet" id="settingsSheet" closedby="any" aria-labelledby="settingsTitle">
+  <div class="sheet-overlay" id="settingsSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="settingsTitle">
     <div class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-panel glass">
       <div class="sheet-handle-area">
         <div class="grabber" aria-hidden="true"></div>
         <div class="sheet-head">
           <h2 id="settingsTitle">Einstellungen</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+          <button type="button" class="icon-btn sheet-close-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
       <div class="sheet-body">
@@ -506,7 +506,7 @@
         </div>
       </div>
     </div>
-  </dialog>
+  </div>
 
   <div class="toast glass" id="toast" role="status" aria-live="polite" hidden>
     <span class="toast-msg" id="toastMsg"></span>

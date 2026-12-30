@@ -67,6 +67,12 @@ body {
   touch-action: manipulation;
 }
 
+html.sheet-scroll-lock,
+body.sheet-scroll-lock {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 h1, h2, h3 { margin: 0; text-wrap: balance; }
 p { margin: 0; }
 button, input, textarea, select { font: inherit; color: inherit; }
@@ -110,8 +116,6 @@ svg { flex: none; }
   z-index: 20;
   pointer-events: none;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) max(var(--pad), env(safe-area-inset-right, 0px)) 0 max(var(--pad), env(safe-area-inset-left, 0px));
-  transform-origin: 50% 0%;
-  transition: transform 340ms var(--ease), filter 340ms ease;
 }
 
 .topbar-inner {
@@ -165,34 +169,11 @@ svg { flex: none; }
 .circle-btn svg { inline-size: 21px; block-size: 21px; }
 .circle-btn:active { transform: scale(0.96); background: rgba(54, 54, 60, 0.82); }
 
-/* ---------- Scrollable Main Canvas + iOS / Vaul Depth Effect ---------- */
+/* ---------- Scrollable Main Canvas ---------- */
 main {
   max-inline-size: 560px;
   margin-inline: auto;
   padding: var(--top-chrome) max(var(--pad), env(safe-area-inset-right, 0px)) var(--bottom-chrome) max(var(--pad), env(safe-area-inset-left, 0px));
-  transform-origin: 50% calc(var(--scroll-y, 0px) + 50dvh);
-  transition: transform 340ms var(--ease), filter 340ms ease, border-radius 340ms var(--ease);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  html.sheet-open main {
-    transform: scale(0.965);
-    border-radius: 18px;
-    filter: brightness(0.75);
-  }
-  html.sheet-open .topbar,
-  html.sheet-open .actionbar {
-    transform: scale(0.965);
-    filter: brightness(0.75);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html.sheet-open main,
-  html.sheet-open .topbar,
-  html.sheet-open .actionbar {
-    filter: brightness(0.75);
-  }
 }
 
 /* ---------- Solid Flat iOS 26 Content Cards (NO glass, NO outer borders) ---------- */
@@ -836,8 +817,6 @@ main {
   display: flex;
   justify-content: center;
   padding: 0 max(var(--pad), env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
-  transform-origin: 50% 100%;
-  transition: transform 340ms var(--ease), filter 340ms ease;
 }
 
 .action-pill {
@@ -940,48 +919,42 @@ main {
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- Floating Bottom Sheets (Vaul / Native iOS 26 Spring Physics) ---------- */
-dialog.sheet {
+/* ---------- Fixed Div Bottom Sheet Overlays (iOS Safari Safe) ---------- */
+.sheet-overlay {
   position: fixed;
   inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  max-inline-size: none;
-  max-block-size: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
-dialog.sheet[open] {
+  z-index: 1000;
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-dialog.sheet::backdrop {
-  background: transparent;
-  overflow: hidden;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: clip;
   overscroll-behavior: contain;
+}
+.sheet-overlay.is-mounting {
+  visibility: visible;
+}
+.sheet-overlay.is-open {
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .sheet-backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 0;
-  background: rgba(0, 0, 0, 0.56);
+  background: rgba(0, 0, 0, 0.58);
   opacity: 0;
   touch-action: none;
   will-change: opacity;
-  transition: opacity 260ms ease;
+  transition: opacity 320ms ease;
 }
-dialog.sheet.open .sheet-backdrop {
+.sheet-overlay.is-open .sheet-backdrop {
   opacity: 1;
-  transition: opacity 340ms ease;
 }
-dialog.sheet.dragging .sheet-backdrop {
+.sheet-overlay.dragging .sheet-backdrop {
   transition: none;
 }
 
@@ -992,21 +965,36 @@ dialog.sheet.dragging .sheet-backdrop {
   flex-direction: column;
   inline-size: 100%;
   max-inline-size: 560px;
-  max-block-size: calc(100dvh - env(safe-area-inset-top, 0px) - 24px - var(--kb));
-  margin-block-end: var(--kb);
+  max-block-size: calc(100% - 16px);
+  margin: 0;
   border-block-end: 0;
-  border-radius: 26px 26px 0 0;
+  border-radius: 28px 28px 0 0;
   color: var(--text);
-  overflow: hidden;
+  overflow: visible;
   will-change: transform;
   transform: translate3d(0, 100%, 0);
-  transition: transform 260ms var(--ease), margin-bottom 220ms ease;
+  transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-dialog.sheet.open .sheet-panel {
+/* Extended 60px skirt below bottom: 0 so rubber-banding never exposes a gap */
+.sheet-panel::after {
+  content: "";
+  position: absolute;
+  inset: 100% -1px auto -1px;
+  block-size: 60px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  pointer-events: none;
+}
+.sheet-overlay.is-open .sheet-panel {
   transform: translate3d(0, 0, 0);
-  transition: transform 340ms var(--ease), margin-bottom 220ms ease;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-dialog.sheet.dragging .sheet-panel {
+.sheet-overlay.spring-back .sheet-panel {
+  transform: translate3d(0, 0, 0);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sheet-overlay.dragging .sheet-panel {
   transition: none;
 }
 
@@ -1027,10 +1015,10 @@ dialog.sheet.dragging .sheet-panel {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 2px max(var(--pad), env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
+  padding: 2px max(var(--pad), env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
 }
 
-dialog.sheet form,
+.sheet-overlay form,
 .sheet-stack,
 .sheet-section {
   display: flex;
@@ -1053,6 +1041,14 @@ dialog.sheet form,
   margin-inline-end: -10px;
 }
 .sheet-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+
+.sheet-close-btn:focus {
+  outline: none;
+}
+.sheet-close-btn:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.14);
+}
 
 .sheet-subhead {
   color: var(--text-2);
@@ -1881,7 +1877,7 @@ input[type="checkbox"][switch]:focus-visible {
   position: fixed;
   left: 50%;
   bottom: calc(var(--bottom-chrome) + 2px);
-  z-index: 100;
+  z-index: 1200;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1929,7 +1925,7 @@ input[type="checkbox"][switch]:focus-visible {
     opacity: 0;
     transition: opacity 100ms ease !important;
   }
-  dialog.sheet.open .sheet-panel {
+  .sheet-overlay.is-open .sheet-panel {
     opacity: 1;
   }
   .sheet-backdrop {
