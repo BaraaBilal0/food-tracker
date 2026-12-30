@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Kalorien</title>
+  <meta name="description" content="Kalorien und Makros per Foto oder Text erfassen – mit KI.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+
+  <!-- iOS PWA -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kalorien">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="512x512" href="/icons/icon-512.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
+
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <!-- SVG icon sprite -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-camera" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1.4-2h5.8l1.4 2h1.2A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 6h14M5 11h14M5 16h9"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.26.6.85 1 1.51 1.03H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="segmented" role="tablist" aria-label="Ansicht">
+      <button type="button" role="tab" id="tab-today" aria-controls="view-today" aria-selected="true">Heute</button>
+      <button type="button" role="tab" id="tab-report" aria-controls="view-report" aria-selected="false" tabindex="-1">Bericht</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ HEUTE ============ -->
+    <section id="view-today" class="view" role="tabpanel" aria-labelledby="tab-today">
+      <article class="card summary">
+        <div class="summary-head">
+          <span class="eyebrow" id="todayLabel">Heute</span>
+          <button type="button" class="icon-btn" id="openSettings" aria-label="Tagesziele bearbeiten">
+            <svg aria-hidden="true"><use href="#i-gear"/></svg>
+          </button>
+        </div>
+
+        <p class="kcal-line">
+          <span class="kcal-eaten" id="kcalEaten">0</span>
+          <span class="kcal-target">/ <span id="kcalTarget">3.000</span> kcal</span>
+        </p>
+        <div class="bar bar-lg" aria-hidden="true"><span class="fill fill-kcal" id="kcalBar"></span></div>
+        <p class="kcal-rest" id="kcalRest">3.000 kcal übrig</p>
+
+        <div class="macros">
+          <div class="macro" data-macro="protein">
+            <div class="macro-top"><span class="macro-name">Protein</span><span class="macro-val" id="proteinVal">0 / 180 g</span></div>
+            <div class="bar" aria-hidden="true"><span class="fill fill-protein" id="proteinBar"></span></div>
+          </div>
+          <div class="macro" data-macro="carbs">
+            <div class="macro-top"><span class="macro-name">Carbs</span><span class="macro-val" id="carbsVal">0 / 350 g</span></div>
+            <div class="bar" aria-hidden="true"><span class="fill fill-carbs" id="carbsBar"></span></div>
+          </div>
+          <div class="macro" data-macro="fat">
+            <div class="macro-top"><span class="macro-name">Fett</span><span class="macro-val" id="fatVal">0 / 95 g</span></div>
+            <div class="bar" aria-hidden="true"><span class="fill fill-fat" id="fatBar"></span></div>
+          </div>
+        </div>
+      </article>
+
+      <h2 class="section-title">Mahlzeiten</h2>
+      <ul class="meals" id="mealList" aria-label="Heutige Mahlzeiten"></ul>
+      <p class="empty" id="emptyState">Noch nichts erfasst. Mach ein Foto oder beschreibe deine Mahlzeit.</p>
+    </section>
+
+    <!-- ============ BERICHT ============ -->
+    <section id="view-report" class="view" role="tabpanel" aria-labelledby="tab-report" hidden>
+      <div class="segmented segmented-sm" role="group" aria-label="Zeitraum">
+        <button type="button" data-range="7" aria-pressed="true">Woche</button>
+        <button type="button" data-range="30" aria-pressed="false">Monat</button>
+      </div>
+
+      <div class="stats">
+        <div class="card stat">
+          <span class="stat-label">Ø kcal</span>
+          <span class="stat-value" id="avgKcal">–</span>
+          <span class="stat-sub" id="avgKcalSub">pro erfasstem Tag</span>
+        </div>
+        <div class="card stat">
+          <span class="stat-label">Ø Protein</span>
+          <span class="stat-value" id="avgProtein">–</span>
+          <span class="stat-sub" id="avgProteinSub">Ziel 180 g</span>
+        </div>
+        <div class="card stat">
+          <span class="stat-label">Im Ziel</span>
+          <span class="stat-value" id="onTarget">–</span>
+          <span class="stat-sub" id="onTargetSub">±10 % vom Ziel</span>
+        </div>
+      </div>
+
+      <article class="card chart-card">
+        <div class="chart-head">
+          <span class="eyebrow">Kalorien pro Tag</span>
+          <span class="chart-legend"><span class="legend-line" aria-hidden="true"></span><span id="targetLegend">Ziel 3.000</span></span>
+        </div>
+        <div class="chart" id="chart" role="img" aria-label="Balkendiagramm der täglichen Kalorien"></div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Fixed bottom action bar -->
+  <nav class="actionbar" aria-label="Mahlzeit erfassen">
+    <button type="button" class="btn btn-primary btn-xl" id="photoBtn">
+      <svg aria-hidden="true"><use href="#i-camera"/></svg>Foto
+    </button>
+    <button type="button" class="btn btn-secondary btn-xl" id="textBtn">
+      <svg aria-hidden="true"><use href="#i-text"/></svg>Text
+    </button>
+  </nav>
+  <input type="file" id="fileInput" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+
+  <!-- Analyze sheet (photo + text) -->
+  <dialog class="sheet" id="analyzeSheet" closedby="any" aria-labelledby="analyzeTitle">
+    <form id="analyzeForm" novalidate>
+      <div class="grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="analyzeTitle">Mahlzeit erfassen</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <figure class="preview" id="previewWrap" hidden>
+        <img id="previewImg" alt="Vorschau des aufgenommenen Fotos">
+      </figure>
+      <label class="visually-hidden" for="analyzeText">Beschreibung</label>
+      <textarea id="analyzeText" rows="3" maxlength="1000" enterkeyhint="send" autocomplete="off"></textarea>
+      <button type="submit" class="btn btn-primary btn-xl btn-block" id="analyzeBtn">
+        <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
+      </button>
+    </form>
+  </dialog>
+
+  <!-- Edit meal sheet -->
+  <dialog class="sheet" id="editSheet" closedby="any" aria-labelledby="editTitle">
+    <form id="editForm">
+      <div class="grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="editTitle">Mahlzeit bearbeiten</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="field">
+        <span>Name</span>
+        <input type="text" name="name" maxlength="80" required autocomplete="off">
+      </label>
+      <div class="field-grid">
+        <label class="field"><span>kcal</span><input type="number" name="kcal" inputmode="numeric" min="0" max="20000" step="1" required></label>
+        <label class="field"><span class="c-protein">Protein (g)</span><input type="number" name="protein" inputmode="numeric" min="0" max="2000" step="1" required></label>
+        <label class="field"><span class="c-carbs">Carbs (g)</span><input type="number" name="carbs" inputmode="numeric" min="0" max="2000" step="1" required></label>
+        <label class="field"><span class="c-fat">Fett (g)</span><input type="number" name="fat" inputmode="numeric" min="0" max="2000" step="1" required></label>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-danger" id="editDelete">Löschen</button>
+        <button type="submit" class="btn btn-primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings (daily targets) -->
+  <dialog class="sheet" id="settingsSheet" closedby="any" aria-labelledby="settingsTitle">
+    <form id="settingsForm">
+      <div class="grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="settingsTitle">Tagesziele</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="field-grid">
+        <label class="field"><span>Kalorien (kcal)</span><input type="number" name="kcal" inputmode="numeric" min="500" max="20000" step="1" required></label>
+        <label class="field"><span class="c-protein">Protein (g)</span><input type="number" name="protein" inputmode="numeric" min="0" max="2000" step="1" required></label>
+        <label class="field"><span class="c-carbs">Carbs (g)</span><input type="number" name="carbs" inputmode="numeric" min="0" max="2000" step="1" required></label>
+        <label class="field"><span class="c-fat">Fett (g)</span><input type="number" name="fat" inputmode="numeric" min="0" max="2000" step="1" required></label>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" id="settingsReset">Standard</button>
+        <button type="submit" class="btn btn-primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast-msg" id="toastMsg"></span>
+    <button type="button" class="toast-action" id="toastAction" hidden></button>
+  </div>
+</body>
+</html>
