@@ -1,8 +1,11 @@
 /**
  * Vercel Serverless Function: POST /api/analyze
  *
- * Body: { imageBase64?: string, mimeType?: string, text?: string, userMemory?: Array<{ name, kcal, protein, carbs, fat }> }
- * Returns: { name: string, kcal: int, protein: int, carbs: int, fat: int }
+ * Body: { imageBase64?: string, mimeType?: string, text?: string, userMemory?: Array<{ name, grams?, unit?, kcal, protein, carbs, fat }> }
+ * Returns: {
+ *   groupName: string | null,
+ *   items: Array<{ name: string, grams: int, unit: "g" | "ml", kcal: int, protein: int, carbs: int, fat: int }>
+ * }
  *
  * Zero dependencies — uses the native fetch of the Node.js runtime.
  */
@@ -13,31 +16,53 @@ const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/he
 const MAX_IMAGE_CHARS = 4_000_000; // ~3 MB binary; Vercel's body limit is 4.5 MB
 const MAX_TEXT_CHARS = 1000;
 const MAX_MEMORY_ITEMS = 50;
+const MAX_RESULT_ITEMS = 25;
 const UPSTREAM_TIMEOUT_MS = 45_000;
 
 const BASE_SYSTEM_INSTRUCTION = `Du bist ein präziser Ernährungsanalyst.
-Aufgabe: Schätze Kalorien und Makronährstoffe der gezeigten bzw. beschriebenen Mahlzeit so genau wie möglich.
+Aufgabe: Analysiere die gezeigte bzw. beschriebene Mahlzeit und zerlege sie exakt in ihre einzelnen Bestandteile mit Kalorien, Makronährstoffen und realistischem Gewicht bzw. Volumen.
 
-Regeln:
-- Lies Nährwerttabellen und Etiketten verpackter Produkte exakt ab und rechne auf die tatsächlich verzehrte Menge hoch.
-- Erkenne Fast-Food-Produkte bekannter Ketten und nutze deren offizielle Nährwerte.
-- Erkenne Restaurantgerichte sowie internationale und arabische Küche (z. B. Shawarma, Falafel, Hummus, Mansaf, Kabsa, Fattoush, Manakish, Kunafa) und schätze realistische Portionsgrößen.
-- Die optionalen Textangaben des Nutzers haben IMMER Vorrang vor deiner visuellen Einschätzung: Mengen (z. B. "2 Packungen", "halbe Portion"), zusätzliches Öl/Butter/Soßen oder nur teilweise gegessene Portionen müssen exakt berücksichtigt werden.
-- Wenn nur Text vorliegt, nutze typische Standardportionen, sofern keine Menge genannt ist.
-- Antworte ausschließlich mit gültigem JSON exakt nach diesem Schema, alle Zahlen als ganze Zahlen (Protein, Kohlenhydrate, Fett in Gramm):
-{ "name": "Kurzer deutscher Name der Mahlzeit", "kcal": 0, "protein": 0, "carbs": 0, "fat": 0 }
-- Kein Markdown, keine Erklärungen, keine zusätzlichen Felder.`;
+Strikte Regeln:
+1. Schätze für JEDES Element in "items" IMMER ein realistisches Gewicht/Volumen "grams" (ganze Zahl > 0) und "unit" ("g" für feste Speisen, "ml" für Getränke/Flüssigkeiten) für die VOLLSTÄNDIGE 100%-Portion, die sichtbar oder beschrieben ist. Berücksichtige dabei IMMER alle optionalen Textangaben des Nutzers vorrangig (z. B. mit Butter/Öl gebraten, Zero/Light, ohne Soße, konkrete Mengenangaben wie "2 Packungen").
+2. Zerlege Menüs, Combos und Teller mit mehreren Komponenten (z. B. McDonald's Menü, Burger + Pommes + Getränk, Steak + Reis + Brokkoli, Döner + Ayran) in separate Einträge innerhalb von "items" und vergib einen kurzen deutschen "groupName" (z. B. "McDonald's Menü", "Steak mit Reis & Brokkoli").
+3. Fasse NIEMALS verschiedene Produkte oder unterschiedliche Geschmacksrichtungen zu einem einzigen Eintrag zusammen! Beispiel: Zwei verschiedene Red-Bull-Sorten MÜSSEN als zwei getrennte Einträge zurückgegeben werden (z. B. "Red Bull Classic" und "Red Bull White Edition"). Handelt es sich um separate Einzelprodukte statt um ein zusammenhängendes Menü/Gericht, setze "groupName" auf null.
+4. Besteht die Mahlzeit nur aus genau 1 Element, gib ein "items"-Array mit Länge 1 und "groupName": null zurück.
+5. Lies Nährwerttabellen verpackter Produkte exakt ab, nutze bei Fast-Food-Ketten offizielle Nährwerte und schätze Restaurantgerichte sowie internationale und arabische Küche (z. B. Shawarma, Falafel, Hummus, Mansaf, Kabsa, Fattoush, Manakish, Kunafa) realitätsnah.
+6. Antworte ausschließlich mit gültigem JSON exakt nach diesem Schema, alle Zahlen als ganze Zahlen:
+{
+  "groupName": "Kurzer Gruppenname oder null",
+  "items": [
+    { "name": "Kurzer deutscher Name", "grams": 220, "unit": "g", "kcal": 510, "protein": 27, "carbs": 42, "fat": 25 }
+  ]
+}
+Kein Markdown, keine Erklärungen, keine zusätzlichen Felder.`;
 
 const RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
-    name: { type: 'string', description: 'Kurzer deutscher Name der Mahlzeit' },
-    kcal: { type: 'integer', minimum: 0 },
-    protein: { type: 'integer', minimum: 0 },
-    carbs: { type: 'integer', minimum: 0 },
-    fat: { type: 'integer', minimum: 0 },
+    groupName: {
+      type: ['string', 'null'],
+      description: 'Kurzer deutscher Gruppenname für Menüs/Mehrkomponenten-Teller, sonst null',
+    },
+    items: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Kurzer deutscher Name der Komponente' },
+          grams: { type: 'integer', minimum: 1 },
+          unit: { type: 'string', enum: ['g', 'ml'] },
+          kcal: { type: 'integer', minimum: 0 },
+          protein: { type: 'integer', minimum: 0 },
+          carbs: { type: 'integer', minimum: 0 },
+          fat: { type: 'integer', minimum: 0 },
+        },
+        required: ['name', 'grams', 'unit', 'kcal', 'protein', 'carbs', 'fat'],
+      },
+    },
   },
-  required: ['name', 'kcal', 'protein', 'carbs', 'fat'],
+  required: ['groupName', 'items'],
 };
 
 export default async function handler(req, res) {
@@ -100,11 +125,11 @@ export default async function handler(req, res) {
   }
   let prompt;
   if (imageBase64 && text) {
-    prompt = `Analysiere die Mahlzeit auf dem Foto. Zusätzliche Angaben des Nutzers (haben Vorrang): "${text}"`;
+    prompt = `Analysiere alle sichtbaren Speisen und Getränke auf dem Foto (100%-Portion). Zusätzlicher Hinweis des Nutzers (hat Vorrang): "${text}"`;
   } else if (imageBase64) {
-    prompt = 'Analysiere die Mahlzeit auf dem Foto.';
+    prompt = 'Analysiere alle sichtbaren Speisen und Getränke auf dem Foto (100%-Portion).';
   } else {
-    prompt = `Analysiere diese Mahlzeit: "${text}"`;
+    prompt = `Analysiere diese Mahlzeit bzw. Produkte: "${text}"`;
   }
   parts.push({ text: prompt });
 
@@ -174,7 +199,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const result = sanitize(parseJsonLoose(rawText));
+  const result = sanitizeAnalysisResponse(parseJsonLoose(rawText));
   if (!result) {
     console.error('Unparseable Gemini output:', rawText.slice(0, 500));
     return res.status(502).json({ error: 'Die KI-Antwort konnte nicht gelesen werden. Bitte erneut versuchen.' });
@@ -184,12 +209,12 @@ export default async function handler(req, res) {
 }
 
 /** Sanitize userMemory array into compact, bounded entries. */
-function sanitizeMemory(raw) {
+export function sanitizeMemory(raw) {
   if (!Array.isArray(raw) || raw.length === 0) return [];
   const out = [];
   for (const item of raw) {
     if (out.length >= MAX_MEMORY_ITEMS) break;
-    const clean = sanitize(item);
+    const clean = sanitizeItem(item, { allowDefaultGrams: true });
     if (clean && clean.name && clean.name !== 'Mahlzeit') {
       out.push(clean);
     }
@@ -198,23 +223,25 @@ function sanitizeMemory(raw) {
 }
 
 /** Append saved user meals to the system prompt when present. */
-function buildSystemInstruction(userMemory) {
+export function buildSystemInstruction(userMemory) {
   if (!userMemory.length) return BASE_SYSTEM_INSTRUCTION;
-  const lines = userMemory.map(
-    (m) => `- ${JSON.stringify(m.name)}: kcal=${m.kcal}, protein=${m.protein}g, carbs=${m.carbs}g, fat=${m.fat}g`,
-  );
+  const lines = userMemory.map((m) => {
+    const portion = m.grams ? ` (${m.grams} ${m.unit})` : '';
+    return `- ${JSON.stringify(m.name)}${portion}: kcal=${m.kcal}, protein=${m.protein}g, carbs=${m.carbs}g, fat=${m.fat}g`;
+  });
   return `${BASE_SYSTEM_INSTRUCTION}
 
 KI-Gedächtnis des Nutzers (persönlich gespeicherte Referenz-Mahlzeiten):
 ${lines.join('\n')}
 
 Wichtige Regel zum KI-Gedächtnis:
-- Wenn das Foto oder der Text eindeutig zu einer der oben gespeicherten Mahlzeiten passt (auch bei leichter Schreibvariante oder gleicher Zubereitung/Produkt), MUSS du die exakt gespeicherten Werte des Nutzers (name, kcal, protein, carbs, fat) priorisieren und übernehmen statt neu zu schätzen.
+- Wenn das Foto oder der Text eindeutig zu einer der oben gespeicherten Mahlzeiten passt (auch bei leichter Schreibvariante oder gleicher Zubereitung/Produkt), MUSS du die exakt gespeicherten Werte des Nutzers (name, grams, unit, kcal, protein, carbs, fat) im passenden Eintrag von "items" priorisieren und übernehmen statt neu zu schätzen.
 - Wenn der Nutzer ausdrücklich eine abweichende Menge nennt (z. B. "2x", "halbe Portion", "doppelt"), skaliere die gespeicherten Referenzwerte proportional und runde auf ganze Zahlen.`;
 }
 
 /** Parse JSON, tolerating code fences or surrounding prose. */
-function parseJsonLoose(str) {
+export function parseJsonLoose(str) {
+  if (typeof str !== 'string') return null;
   try {
     return JSON.parse(str);
   } catch {
@@ -228,26 +255,85 @@ function parseJsonLoose(str) {
   }
 }
 
-/** Coerce to the strict output schema with sane, non-negative integers. */
-function sanitize(obj) {
-  if (Array.isArray(obj)) obj = obj[0];
-  if (!obj || typeof obj !== 'object') return null;
+function toInt(v, min, max) {
+  if (v === null || v === undefined || typeof v === 'boolean') return null;
+  const s = typeof v === 'string' ? v.trim().replace(',', '.') : v;
+  if (s === '') return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
 
-  const toInt = (v, max) => {
-    const n = typeof v === 'string' ? parseFloat(v.replace(',', '.')) : Number(v);
-    if (!Number.isFinite(n)) return null;
-    return Math.min(max, Math.max(0, Math.round(n)));
-  };
+function sanitizeUnit(u) {
+  if (typeof u !== 'string') return 'g';
+  const clean = u.trim().toLowerCase();
+  return clean === 'ml' ? 'ml' : 'g';
+}
 
-  const kcal = toInt(obj.kcal ?? obj.calories, 20000);
-  const protein = toInt(obj.protein, 2000);
-  const carbs = toInt(obj.carbs ?? obj.carbohydrates, 2000);
-  const fat = toInt(obj.fat, 2000);
+function sanitizeItem(obj, { allowDefaultGrams = false } = {}) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+
+  const kcal = toInt(obj.kcal ?? obj.calories, 0, 20000);
+  const protein = toInt(obj.protein, 0, 2000);
+  const carbs = toInt(obj.carbs ?? obj.carbohydrates, 0, 2000);
+  const fat = toInt(obj.fat, 0, 2000);
   if ([kcal, protein, carbs, fat].some((n) => n === null)) return null;
+
+  let grams = toInt(obj.grams ?? obj.amount ?? obj.weight, 1, 10000);
+  if (grams === null) {
+    grams = allowDefaultGrams ? 100 : 100;
+  }
 
   let name = typeof obj.name === 'string' ? obj.name.replace(/\s+/g, ' ').trim() : '';
   if (!name) name = 'Mahlzeit';
   if (name.length > 80) name = name.slice(0, 79).trimEnd() + '…';
 
-  return { name, kcal, protein, carbs, fat };
+  return {
+    name,
+    grams,
+    unit: sanitizeUnit(obj.unit),
+    kcal,
+    protein,
+    carbs,
+    fat,
+  };
+}
+
+/** Validate and normalize the multi-item Gemini response. */
+export function sanitizeAnalysisResponse(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+
+  let rawItems = null;
+  let rawGroupName = null;
+
+  if (Array.isArray(obj)) {
+    rawItems = obj;
+  } else if (Array.isArray(obj.items)) {
+    rawItems = obj.items;
+    rawGroupName = obj.groupName;
+  } else if (obj.kcal !== undefined || obj.calories !== undefined) {
+    // Graceful fallback if a model returns a legacy single flat object
+    rawItems = [obj];
+    rawGroupName = null;
+  } else {
+    return null;
+  }
+
+  const items = [];
+  for (const raw of rawItems) {
+    if (items.length >= MAX_RESULT_ITEMS) break;
+    const clean = sanitizeItem(raw, { allowDefaultGrams: true });
+    if (clean) items.push(clean);
+  }
+  if (items.length === 0) return null;
+
+  let groupName = null;
+  if (items.length > 1 && typeof rawGroupName === 'string') {
+    const trimmed = rawGroupName.replace(/\s+/g, ' ').trim();
+    if (trimmed && trimmed.toLowerCase() !== 'null') {
+      groupName = trimmed.length > 60 ? trimmed.slice(0, 59).trimEnd() + '…' : trimmed;
+    }
+  }
+
+  return { groupName, items };
 }

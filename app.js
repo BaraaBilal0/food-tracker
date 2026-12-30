@@ -19,6 +19,9 @@
   const BARCODE_TIMEOUT_MS = 1500;
   const OFF_TIMEOUT_MS = 3000;
   const REQUEST_TIMEOUT_MS = 60_000;
+  const SWIPE_EDGE_GUARD_PX = 28;
+  const SWIPE_MIN_DX_PX = 55;
+  const SWIPE_AXIS_RATIO = 1.5;
   const ZXING_ESM_URL = 'https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm';
 
   const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
@@ -30,6 +33,7 @@
     String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const normName = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  const cleanUnit = (u) => (typeof u === 'string' && u.trim().toLowerCase() === 'ml' ? 'ml' : 'g');
 
   const clampInt = (v, min, max) => {
     if (v === null || v === undefined || typeof v === 'boolean') return null;
@@ -129,6 +133,168 @@
       },
       { kcal: 0, protein: 0, carbs: 0, fat: 0 },
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Swipe Gesture Guardrails (pure decision helper)
+  // ---------------------------------------------------------------------------
+  function evaluateDaySwipe({ startX, startY, endX, endY, selectedDateKey, todayKey }) {
+    if (!Number.isFinite(startX) || startX <= SWIPE_EDGE_GUARD_PX) return null;
+    const dx = endX - startX;
+    const dy = endY - startY;
+    if (Math.abs(dx) <= SWIPE_MIN_DX_PX) return null;
+    if (Math.abs(dx) <= Math.abs(dy) * SWIPE_AXIS_RATIO) return null;
+    if (dx > 0) return 'prev';
+    if (dx < 0 && selectedDateKey < todayKey) return 'next';
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Proportional Gram Rescaling & Expandable Group Helpers
+  // ---------------------------------------------------------------------------
+  function normalizeMealBase(meal) {
+    if (!isPlainObject(meal)) {
+      return { grams: null, kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    }
+    const b = isPlainObject(meal.base) ? meal.base : null;
+    if (b) {
+      const bg = parseStrictNonNeg(b.grams);
+      const bk = parseStrictNonNeg(b.kcal);
+      const bp = parseStrictNonNeg(b.protein);
+      const bc = parseStrictNonNeg(b.carbs);
+      const bf = parseStrictNonNeg(b.fat);
+      if (bg !== null && bg > 0 && bk !== null && bp !== null && bc !== null && bf !== null) {
+        return { grams: bg, kcal: bk, protein: bp, carbs: bc, fat: bf };
+      }
+    }
+    const mg = parseStrictNonNeg(meal.grams);
+    return {
+      grams: mg !== null && mg > 0 ? mg : null,
+      kcal: parseStrictNonNeg(meal.kcal) ?? 0,
+      protein: parseStrictNonNeg(meal.protein) ?? 0,
+      carbs: parseStrictNonNeg(meal.carbs) ?? 0,
+      fat: parseStrictNonNeg(meal.fat) ?? 0,
+    };
+  }
+
+  function rescaleFromBase(base, newGrams) {
+    if (!isPlainObject(base)) return { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    const bg = parseStrictNonNeg(base.grams);
+    const ng = parseStrictNonNeg(newGrams);
+    if (bg === null || bg <= 0 || ng === null) {
+      return {
+        kcal: clampInt(base.kcal, 0, 20000) ?? 0,
+        protein: clampInt(base.protein, 0, 2000) ?? 0,
+        carbs: clampInt(base.carbs, 0, 2000) ?? 0,
+        fat: clampInt(base.fat, 0, 2000) ?? 0,
+      };
+    }
+    const ratio = ng / bg;
+    return {
+      kcal: Math.min(20000, Math.max(0, Math.round((Number(base.kcal) || 0) * ratio))),
+      protein: Math.min(2000, Math.max(0, Math.round((Number(base.protein) || 0) * ratio))),
+      carbs: Math.min(2000, Math.max(0, Math.round((Number(base.carbs) || 0) * ratio))),
+      fat: Math.min(2000, Math.max(0, Math.round((Number(base.fat) || 0) * ratio))),
+    };
+  }
+
+  function rescaleByPercent(base, pct) {
+    const p = parseStrictNonNeg(pct);
+    const factor = p !== null ? p / 100 : 1;
+    const bg = parseStrictNonNeg(base?.grams);
+    if (bg !== null && bg > 0) {
+      const grams = Math.max(1, Math.round(bg * factor));
+      return { grams, ...rescaleFromBase(base, grams) };
+    }
+    return {
+      grams: null,
+      kcal: Math.min(20000, Math.max(0, Math.round((Number(base?.kcal) || 0) * factor))),
+      protein: Math.min(2000, Math.max(0, Math.round((Number(base?.protein) || 0) * factor))),
+      carbs: Math.min(2000, Math.max(0, Math.round((Number(base?.carbs) || 0) * factor))),
+      fat: Math.min(2000, Math.max(0, Math.round((Number(base?.fat) || 0) * factor))),
+    };
+  }
+
+  function isGroupMeal(meal) {
+    return isPlainObject(meal) && Array.isArray(meal.subItems) && meal.subItems.length >= 2;
+  }
+
+  function recalculateGroupTotals(group) {
+    if (!isPlainObject(group) || !Array.isArray(group.subItems)) return group;
+    const totals = sumMeals(group.subItems);
+    return {
+      ...group,
+      kcal: Math.min(20000, Math.max(0, Math.round(totals.kcal))),
+      protein: Math.min(2000, Math.max(0, Math.round(totals.protein))),
+      carbs: Math.min(2000, Math.max(0, Math.round(totals.carbs))),
+      fat: Math.min(2000, Math.max(0, Math.round(totals.fat))),
+    };
+  }
+
+  function updateSubItemInGroup(group, subId, updates) {
+    if (!isPlainObject(group) || !Array.isArray(group.subItems)) return group;
+    const nextSubs = group.subItems.map((sub) => (sub.id === subId ? { ...sub, ...updates } : sub));
+    return recalculateGroupTotals({ ...group, subItems: nextSubs });
+  }
+
+  function removeSubItemFromGroup(group, subId) {
+    if (!isPlainObject(group) || !Array.isArray(group.subItems)) return group;
+    const remaining = group.subItems.filter((sub) => sub.id !== subId);
+    if (remaining.length === 0) return null;
+    if (remaining.length === 1) {
+      const sole = remaining[0];
+      const unwrapped = {
+        id: sole.id || group.id || uid(),
+        name: sole.name,
+        kcal: sole.kcal,
+        protein: sole.protein,
+        carbs: sole.carbs,
+        fat: sole.fat,
+        ts: group.ts ?? Date.now(),
+        source: sole.source || group.source || 'text',
+      };
+      if (sole.grams !== undefined && sole.grams !== null) unwrapped.grams = sole.grams;
+      if (sole.unit) unwrapped.unit = cleanUnit(sole.unit);
+      if (isPlainObject(sole.base)) unwrapped.base = { ...sole.base };
+      return unwrapped;
+    }
+    return recalculateGroupTotals({ ...group, subItems: remaining });
+  }
+
+  function normalizeAiPayload(data) {
+    if (!isPlainObject(data)) return null;
+    let rawItems = null;
+    let rawGroupName = null;
+    if (Array.isArray(data.items)) {
+      rawItems = data.items;
+      rawGroupName = data.groupName;
+    } else if (data.kcal !== undefined || data.calories !== undefined) {
+      rawItems = [data];
+    } else {
+      return null;
+    }
+
+    const items = [];
+    for (const raw of rawItems) {
+      if (!isPlainObject(raw)) continue;
+      const kcal = clampInt(raw.kcal ?? raw.calories, 0, 20000);
+      const protein = clampInt(raw.protein, 0, 2000);
+      const carbs = clampInt(raw.carbs ?? raw.carbohydrates, 0, 2000);
+      const fat = clampInt(raw.fat, 0, 2000);
+      if ([kcal, protein, carbs, fat].some((v) => v === null)) continue;
+      const grams = clampInt(raw.grams, 1, 10000) ?? 100;
+      const unit = cleanUnit(raw.unit);
+      const name = (typeof raw.name === 'string' && raw.name.replace(/\s+/g, ' ').trim().slice(0, 80)) || 'Mahlzeit';
+      items.push({ name, grams, unit, kcal, protein, carbs, fat });
+    }
+    if (items.length === 0) return null;
+
+    let groupName = null;
+    if (items.length > 1 && typeof rawGroupName === 'string') {
+      const cleaned = rawGroupName.replace(/\s+/g, ' ').trim();
+      if (cleaned && cleaned.toLowerCase() !== 'null') groupName = cleaned.slice(0, 60);
+    }
+    return { groupName, items };
   }
 
   // ---------------------------------------------------------------------------
@@ -286,6 +452,54 @@
     return rounded;
   }
 
+  function sanitizeMealForExport(m, fallbackTs) {
+    const clean = {
+      id: typeof m.id === 'string' && m.id.trim() ? m.id.trim() : uid(),
+      name: (typeof m.name === 'string' && m.name.replace(/\s+/g, ' ').trim().slice(0, 80)) || 'Mahlzeit',
+      kcal: clampInt(m.kcal, 0, 20000) ?? 0,
+      protein: clampInt(m.protein, 0, 2000) ?? 0,
+      carbs: clampInt(m.carbs, 0, 2000) ?? 0,
+      fat: clampInt(m.fat, 0, 2000) ?? 0,
+      ts: typeof m.ts === 'number' && Number.isFinite(m.ts) ? Math.round(m.ts) : fallbackTs,
+    };
+    if (typeof m.source === 'string' && m.source.length <= 20) clean.source = m.source;
+    const g = parseStrictNonNeg(m.grams);
+    if (g !== null && g > 0) {
+      clean.grams = Math.min(10000, Math.round(g * 10) / 10);
+      clean.unit = cleanUnit(m.unit);
+    }
+    if (isPlainObject(m.base)) {
+      const nb = normalizeMealBase({ base: m.base });
+      if (nb.grams !== null && nb.grams > 0) clean.base = nb;
+    }
+    if (Array.isArray(m.subItems) && m.subItems.length >= 2) {
+      const subs = m.subItems
+        .filter((s) => isPlainObject(s))
+        .map((s) => {
+          const item = {
+            id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : uid(),
+            name: (typeof s.name === 'string' && s.name.replace(/\s+/g, ' ').trim().slice(0, 80)) || 'Mahlzeit',
+            kcal: clampInt(s.kcal, 0, 20000) ?? 0,
+            protein: clampInt(s.protein, 0, 2000) ?? 0,
+            carbs: clampInt(s.carbs, 0, 2000) ?? 0,
+            fat: clampInt(s.fat, 0, 2000) ?? 0,
+          };
+          const sg = parseStrictNonNeg(s.grams);
+          if (sg !== null && sg > 0) {
+            item.grams = Math.min(10000, Math.round(sg * 10) / 10);
+            item.unit = cleanUnit(s.unit);
+          }
+          if (isPlainObject(s.base)) {
+            const sb = normalizeMealBase({ base: s.base });
+            if (sb.grams !== null && sb.grams > 0) item.base = sb;
+          }
+          return item;
+        });
+      if (subs.length >= 2) clean.subItems = subs;
+    }
+    return clean;
+  }
+
   function createBackupPayload(storageLike, exportedAt = new Date().toISOString()) {
     let targets = null;
     try {
@@ -330,18 +544,8 @@
       try {
         const parsed = JSON.parse(storageLike.getItem(k));
         if (Array.isArray(parsed)) {
-          const cleanMeals = parsed
-            .filter((m) => isPlainObject(m))
-            .map((m) => ({
-              id: typeof m.id === 'string' && m.id.trim() ? m.id.trim() : uid(),
-              name: (typeof m.name === 'string' && m.name.replace(/\s+/g, ' ').trim().slice(0, 80)) || 'Mahlzeit',
-              kcal: clampInt(m.kcal, 0, 20000) ?? 0,
-              protein: clampInt(m.protein, 0, 2000) ?? 0,
-              carbs: clampInt(m.carbs, 0, 2000) ?? 0,
-              fat: clampInt(m.fat, 0, 2000) ?? 0,
-              ts: typeof m.ts === 'number' && Number.isFinite(m.ts) ? Math.round(m.ts) : parseLocalDateKey(k).getTime(),
-              ...(typeof m.source === 'string' ? { source: m.source } : {}),
-            }));
+          const fallbackTs = parseLocalDateKey(k).getTime();
+          const cleanMeals = parsed.filter((m) => isPlainObject(m)).map((m) => sanitizeMealForExport(m, fallbackTs));
           if (cleanMeals.length > 0) days[k] = cleanMeals;
         }
       } catch {
@@ -358,6 +562,64 @@
         days,
       },
     };
+  }
+
+  function validateMealObjectForImport(m, dayKey, fallbackTs, allowSubItems = true) {
+    if (!isPlainObject(m) || typeof m.name !== 'string') {
+      return { valid: false, error: `Beschädigter Mahlzeit-Eintrag am ${dayKey}.` };
+    }
+    const name = m.name.replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!name) return { valid: false, error: `Mahlzeit ohne Namen am ${dayKey}.` };
+    const kcal = validateStrictIntRange(m.kcal, 0, 20000);
+    const protein = validateStrictIntRange(m.protein, 0, 2000);
+    const carbs = validateStrictIntRange(m.carbs, 0, 2000);
+    const fat = validateStrictIntRange(m.fat, 0, 2000);
+    if ([kcal, protein, carbs, fat].some((v) => v === null)) {
+      return { valid: false, error: `Ungültige Nährwerte am ${dayKey}.` };
+    }
+    if (m.ts !== undefined && (typeof m.ts !== 'number' || !Number.isFinite(m.ts) || m.ts < 0)) {
+      return { valid: false, error: `Ungültiger Zeitstempel am ${dayKey}.` };
+    }
+    const entry = {
+      id: typeof m.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 64) : uid(),
+      name,
+      kcal,
+      protein,
+      carbs,
+      fat,
+      ...(fallbackTs !== null ? { ts: m.ts !== undefined ? Math.round(m.ts) : fallbackTs } : {}),
+    };
+    if (typeof m.source === 'string' && m.source.length <= 20) entry.source = m.source;
+    if (m.grams !== undefined && m.grams !== null) {
+      if (typeof m.grams !== 'number' || !Number.isFinite(m.grams) || m.grams <= 0 || m.grams > 10000) {
+        return { valid: false, error: `Ungültige Grammangabe am ${dayKey}.` };
+      }
+      entry.grams = Math.round(m.grams * 10) / 10;
+      entry.unit = cleanUnit(m.unit);
+    }
+    if (m.base !== undefined && m.base !== null) {
+      if (!isPlainObject(m.base)) return { valid: false, error: `Ungültige Basiswerte am ${dayKey}.` };
+      const bg = m.base.grams;
+      const bk = validateStrictIntRange(m.base.kcal, 0, 20000);
+      const bp = validateStrictIntRange(m.base.protein, 0, 2000);
+      const bc = validateStrictIntRange(m.base.carbs, 0, 2000);
+      const bf = validateStrictIntRange(m.base.fat, 0, 2000);
+      if (typeof bg !== 'number' || !Number.isFinite(bg) || bg <= 0 || bg > 10000 || [bk, bp, bc, bf].some((v) => v === null)) {
+        return { valid: false, error: `Ungültige Basiswerte am ${dayKey}.` };
+      }
+      entry.base = { grams: Math.round(bg * 10) / 10, kcal: bk, protein: bp, carbs: bc, fat: bf };
+    }
+    if (allowSubItems && m.subItems !== undefined && m.subItems !== null) {
+      if (!Array.isArray(m.subItems)) return { valid: false, error: `Ungültige Gruppe am ${dayKey}.` };
+      const cleanSubs = [];
+      for (const s of m.subItems) {
+        const subCheck = validateMealObjectForImport(s, dayKey, null, false);
+        if (!subCheck.valid) return subCheck;
+        cleanSubs.push(subCheck.entry);
+      }
+      if (cleanSubs.length >= 2) entry.subItems = cleanSubs;
+    }
+    return { valid: true, entry };
   }
 
   function validateBackupPayload(rawInput) {
@@ -434,10 +696,17 @@
         if (useCount === null || lastUsed === null) {
           return { valid: false, error: 'Ungültige Zähler im KI-Gedächtnis.' };
         }
+        const memItem = { name, kcal, protein, carbs, fat, useCount, lastUsed };
+        if (item.grams !== undefined && item.grams !== null) {
+          if (typeof item.grams === 'number' && Number.isFinite(item.grams) && item.grams > 0 && item.grams <= 10000) {
+            memItem.grams = Math.round(item.grams * 10) / 10;
+            memItem.unit = cleanUnit(item.unit);
+          }
+        }
         const key = normName(name);
         if (!seen.has(key) && normalizedMemory.length < MAX_MEMORY_ITEMS) {
           seen.add(key);
-          normalizedMemory.push({ name, kcal, protein, carbs, fat, useCount, lastUsed });
+          normalizedMemory.push(memItem);
         }
       }
     }
@@ -467,32 +736,9 @@
       }
       const cleanList = [];
       for (const m of rawMeals) {
-        if (!isPlainObject(m) || typeof m.name !== 'string') {
-          return { valid: false, error: `Beschädigter Mahlzeit-Eintrag am ${dayKey}.` };
-        }
-        const name = m.name.replace(/\s+/g, ' ').trim().slice(0, 80);
-        if (!name) return { valid: false, error: `Mahlzeit ohne Namen am ${dayKey}.` };
-        const kcal = validateStrictIntRange(m.kcal, 0, 20000);
-        const protein = validateStrictIntRange(m.protein, 0, 2000);
-        const carbs = validateStrictIntRange(m.carbs, 0, 2000);
-        const fat = validateStrictIntRange(m.fat, 0, 2000);
-        if ([kcal, protein, carbs, fat].some((v) => v === null)) {
-          return { valid: false, error: `Ungültige Nährwerte am ${dayKey}.` };
-        }
-        if (m.ts !== undefined && (typeof m.ts !== 'number' || !Number.isFinite(m.ts) || m.ts < 0)) {
-          return { valid: false, error: `Ungültiger Zeitstempel am ${dayKey}.` };
-        }
-        const entry = {
-          id: typeof m.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 64) : uid(),
-          name,
-          kcal,
-          protein,
-          carbs,
-          fat,
-          ts: m.ts !== undefined ? Math.round(m.ts) : parsedDay.getTime(),
-        };
-        if (typeof m.source === 'string' && m.source.length <= 20) entry.source = m.source;
-        cleanList.push(entry);
+        const check = validateMealObjectForImport(m, dayKey, parsedDay.getTime(), true);
+        if (!check.valid) return check;
+        cleanList.push(check.entry);
       }
       if (cleanList.length > 0) {
         normalizedDays[dayKey] = cleanList;
@@ -532,8 +778,14 @@
       if ([kcal, protein, carbs, fat].some((v) => v === null)) continue;
       const useCount = clampInt(item.useCount, 0, 1_000_000) ?? 0;
       const lastUsed = clampInt(item.lastUsed, 0, 9_999_999_999_999) ?? 0;
+      const clean = { name, kcal, protein, carbs, fat, useCount, lastUsed };
+      const g = parseStrictNonNeg(item.grams);
+      if (g !== null && g > 0) {
+        clean.grams = Math.min(10000, Math.round(g * 10) / 10);
+        clean.unit = cleanUnit(item.unit);
+      }
       seen.add(key);
-      out.push({ name, kcal, protein, carbs, fat, useCount, lastUsed });
+      out.push(clean);
       if (out.length >= MAX_MEMORY_ITEMS) break;
     }
     return out;
@@ -546,6 +798,15 @@
       parseLocalDateKey,
       stepDateKey,
       formatDateNavLabel,
+      evaluateDaySwipe,
+      normalizeMealBase,
+      rescaleFromBase,
+      rescaleByPercent,
+      isGroupMeal,
+      recalculateGroupTotals,
+      updateSubItemInGroup,
+      removeSubItemFromGroup,
+      normalizeAiPayload,
       validateOffNutriments,
       parseOffProduct,
       scalePortion,
@@ -692,7 +953,7 @@
       const k = normName(m.name);
       return k !== key && (!prevKey || k !== prevKey);
     });
-    filtered.unshift({
+    const saved = {
       name: entry.name.slice(0, 80),
       kcal: entry.kcal,
       protein: entry.protein,
@@ -700,7 +961,13 @@
       fat: entry.fat,
       useCount: entry.useCount ?? prevItem?.useCount ?? 0,
       lastUsed: entry.lastUsed ?? prevItem?.lastUsed ?? Date.now(),
-    });
+    };
+    const g = parseStrictNonNeg(entry.grams);
+    if (g !== null && g > 0) {
+      saved.grams = Math.min(10000, Math.round(g * 10) / 10);
+      saved.unit = cleanUnit(entry.unit);
+    }
+    filtered.unshift(saved);
     return saveMemory(filtered);
   }
 
@@ -850,10 +1117,14 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Selected Date State & Heute View (< Heute >)
+  // Selected Date State, Native Horizontal Swipe & Heute View (< Heute >)
   // ---------------------------------------------------------------------------
   let lastKnownTodayKey = toLocalDateKey();
   let selectedDateKey = lastKnownTodayKey;
+  const expandedGroups = new Set();
+
+  const viewTodayEl = $('#view-today');
+  const dayStageEl = $('#dayStage');
 
   const el = {
     prevDayBtn: $('#prevDayBtn'),
@@ -873,26 +1144,141 @@
     bar.style.setProperty('--p', Math.min(1, Math.max(0, p)).toFixed(4));
   }
 
-  function setSelectedDate(nextKey) {
+  function animateDayTransition(direction) {
+    if (!direction || !dayStageEl) return;
+    dayStageEl.classList.remove('slide-prev', 'slide-next');
+    void dayStageEl.offsetWidth;
+    dayStageEl.classList.add(direction === 'prev' ? 'slide-prev' : 'slide-next');
+  }
+
+  dayStageEl.addEventListener('animationend', () => {
+    dayStageEl.classList.remove('slide-prev', 'slide-next');
+  });
+
+  function setSelectedDate(nextKey, direction = null) {
     const todayKey = toLocalDateKey();
     if (!parseLocalDateKey(nextKey)) return;
-    selectedDateKey = nextKey > todayKey ? todayKey : nextKey;
+    const clamped = nextKey > todayKey ? todayKey : nextKey;
+    if (clamped === selectedDateKey) return;
+    const dir = direction || (clamped < selectedDateKey ? 'prev' : 'next');
+    selectedDateKey = clamped;
     renderToday();
+    animateDayTransition(dir);
   }
 
   el.prevDayBtn.addEventListener('click', () => {
-    setSelectedDate(stepDateKey(selectedDateKey, -1, toLocalDateKey()));
+    setSelectedDate(stepDateKey(selectedDateKey, -1, toLocalDateKey()), 'prev');
   });
 
   el.nextDayBtn.addEventListener('click', () => {
     const todayKey = toLocalDateKey();
     if (selectedDateKey >= todayKey) return;
-    setSelectedDate(stepDateKey(selectedDateKey, 1, todayKey));
+    setSelectedDate(stepDateKey(selectedDateKey, 1, todayKey), 'next');
   });
 
-  const jumpToToday = () => setSelectedDate(toLocalDateKey());
+  const jumpToToday = () => setSelectedDate(toLocalDateKey(), 'next');
   el.todayLabel.addEventListener('click', jumpToToday);
   el.jumpTodayBtn.addEventListener('click', jumpToToday);
+
+  // --- Native Horizontal Swipe on #view-today with iOS Safari Guardrails ---
+  function isInsideHorizontalScroller(node, stopAt) {
+    let cur = node;
+    while (cur && cur !== stopAt && cur !== document.body) {
+      if (cur.nodeType === 1) {
+        const tag = cur.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+        if (cur.scrollWidth > cur.clientWidth + 2) {
+          const ox = getComputedStyle(cur).overflowX;
+          if (ox === 'auto' || ox === 'scroll') return true;
+        }
+      }
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  let swipeState = null;
+
+  viewTodayEl.addEventListener(
+    'touchstart',
+    (e) => {
+      swipeState = null;
+      if (viewTodayEl.hidden || e.touches.length !== 1) return;
+      if (document.querySelector('dialog[open]')) return;
+      const t = e.touches[0];
+      if (t.clientX <= SWIPE_EDGE_GUARD_PX) return; // preserve iOS Safari edge-back
+      if (isInsideHorizontalScroller(e.target, viewTodayEl)) return;
+      swipeState = {
+        startX: t.clientX,
+        startY: t.clientY,
+        lastX: t.clientX,
+        lastY: t.clientY,
+        aborted: false,
+      };
+    },
+    { passive: true },
+  );
+
+  viewTodayEl.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!swipeState || swipeState.aborted) return;
+      if (e.touches.length !== 1) {
+        swipeState.aborted = true;
+        return;
+      }
+      const t = e.touches[0];
+      swipeState.lastX = t.clientX;
+      swipeState.lastY = t.clientY;
+      const dx = Math.abs(t.clientX - swipeState.startX);
+      const dy = Math.abs(t.clientY - swipeState.startY);
+      if (dy > 24 && dy > dx) {
+        swipeState.aborted = true;
+      }
+    },
+    { passive: true },
+  );
+
+  viewTodayEl.addEventListener(
+    'touchend',
+    (e) => {
+      const st = swipeState;
+      swipeState = null;
+      if (!st || st.aborted || document.querySelector('dialog[open]')) return;
+      const t = e.changedTouches && e.changedTouches[0];
+      const endX = t ? t.clientX : st.lastX;
+      const endY = t ? t.clientY : st.lastY;
+      const todayKey = toLocalDateKey();
+      const dir = evaluateDaySwipe({
+        startX: st.startX,
+        startY: st.startY,
+        endX,
+        endY,
+        selectedDateKey,
+        todayKey,
+      });
+      if (dir === 'prev') {
+        setSelectedDate(stepDateKey(selectedDateKey, -1, todayKey), 'prev');
+      } else if (dir === 'next') {
+        setSelectedDate(stepDateKey(selectedDateKey, 1, todayKey), 'next');
+      }
+    },
+    { passive: true },
+  );
+
+  viewTodayEl.addEventListener(
+    'touchcancel',
+    () => {
+      swipeState = null;
+    },
+    { passive: true },
+  );
+
+  function renderAmountTag(item) {
+    const g = parseStrictNonNeg(item?.grams);
+    if (g === null || g <= 0) return '';
+    return `${fmt1(g)} ${cleanUnit(item.unit)}`;
+  }
 
   function renderToday() {
     const todayKey = toLocalDateKey();
@@ -934,12 +1320,57 @@
         const memBadge = memSet.has(normName(m.name))
           ? '<span class="meal-mem" title="Im KI-Gedächtnis" aria-label="Im KI-Gedächtnis"><svg aria-hidden="true"><use href="#i-spark"/></svg></span>'
           : '';
+
+        if (isGroupMeal(m)) {
+          const isOpen = expandedGroups.has(m.id);
+          const subRows = m.subItems
+            .map((sub) => {
+              const amount = renderAmountTag(sub);
+              const subMeta = amount ? `${amount} · P ${fmt(sub.protein)} · C ${fmt(sub.carbs)} · F ${fmt(sub.fat)}` : `P ${fmt(sub.protein)} · C ${fmt(sub.carbs)} · F ${fmt(sub.fat)}`;
+              return `
+            <li class="sub-meal" data-sub-id="${esc(sub.id)}">
+              <button type="button" class="sub-meal-main" data-action="edit-sub" aria-label="${esc(sub.name)} bearbeiten">
+                <span class="sub-meal-name">${esc(sub.name)}</span>
+                <span class="sub-meal-kcal">${fmt(sub.kcal)} kcal</span>
+                <span class="sub-meal-meta">${esc(subMeta)}</span>
+              </button>
+              <button type="button" class="icon-btn icon-btn-delete" data-action="delete-sub" aria-label="${esc(sub.name)} aus Gruppe löschen">
+                <svg aria-hidden="true"><use href="#i-trash"/></svg>
+              </button>
+            </li>`;
+            })
+            .join('');
+
+          return `
+        <li class="meal meal-group${isOpen ? ' is-open' : ''}" data-id="${esc(m.id)}">
+          <div class="meal-group-row">
+            <button type="button" class="meal-main" data-action="toggle-group" aria-expanded="${isOpen}" aria-label="${esc(m.name)}, ${m.subItems.length} Teile">
+              <span class="meal-title-row">
+                <svg class="group-chevron" aria-hidden="true"><use href="#i-next"/></svg>
+                <span class="meal-name">${esc(m.name)}</span>
+              </span>
+              <span class="meal-kcal">${fmt(m.kcal)} kcal</span>
+              <span class="meal-meta">${timeLabel(m.ts)} <span class="group-badge">${m.subItems.length} Teile</span>${memBadge}</span>
+              <span class="meal-macros">P ${fmt(m.protein)} · C ${fmt(m.carbs)} · F ${fmt(m.fat)}</span>
+            </button>
+            <button type="button" class="icon-btn icon-btn-delete" data-action="delete" aria-label="Gruppe ${esc(m.name)} löschen">
+              <svg aria-hidden="true"><use href="#i-trash"/></svg>
+            </button>
+          </div>
+          <div class="sub-meals-wrap">
+            <ul class="sub-meals" aria-label="Bestandteile von ${esc(m.name)}">${subRows}</ul>
+          </div>
+        </li>`;
+        }
+
+        const amount = renderAmountTag(m);
+        const metaText = amount ? `${timeLabel(m.ts)} · ${amount}` : timeLabel(m.ts);
         return `
       <li class="meal" data-id="${esc(m.id)}">
         <button type="button" class="meal-main" data-action="edit" aria-label="${esc(m.name)} bearbeiten">
           <span class="meal-name">${esc(m.name)}</span>
           <span class="meal-kcal">${fmt(m.kcal)} kcal</span>
-          <span class="meal-meta">${timeLabel(m.ts)}${memBadge}</span>
+          <span class="meal-meta">${esc(metaText)}${memBadge}</span>
           <span class="meal-macros">P ${fmt(m.protein)} · C ${fmt(m.carbs)} · F ${fmt(m.fat)}</span>
         </button>
         <button type="button" class="icon-btn icon-btn-delete" data-action="delete" aria-label="${esc(m.name)} löschen">
@@ -957,24 +1388,45 @@
   el.mealList.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
-    const id = btn.closest('.meal')?.dataset.id;
+    const action = btn.dataset.action;
+    const mealEl = btn.closest('.meal');
+    const id = mealEl?.dataset.id;
     if (!id) return;
-    if (btn.dataset.action === 'edit') openEdit(id, selectedDateKey);
-    else if (btn.dataset.action === 'delete') deleteMeal(id, selectedDateKey);
+
+    if (action === 'toggle-group') {
+      const open = !expandedGroups.has(id);
+      if (open) expandedGroups.add(id);
+      else expandedGroups.delete(id);
+      mealEl.classList.toggle('is-open', open);
+      btn.setAttribute('aria-expanded', String(open));
+      return;
+    }
+    if (action === 'edit') {
+      openEdit({ mealId: id, subId: null, dayKey: selectedDateKey });
+    } else if (action === 'delete') {
+      deleteMeal(id, selectedDateKey);
+    } else if (action === 'edit-sub') {
+      const subId = btn.closest('.sub-meal')?.dataset.subId;
+      if (subId) openEdit({ mealId: id, subId, dayKey: selectedDateKey });
+    } else if (action === 'delete-sub') {
+      const subId = btn.closest('.sub-meal')?.dataset.subId;
+      if (subId) deleteSubItem(id, subId, selectedDateKey);
+    }
   });
 
-  function addMealToDay(entry, dayKey = selectedDateKey) {
+  function addMealsToDay(entries, dayKey = selectedDateKey) {
     const meals = getDay(dayKey);
-    meals.push(entry);
+    for (const entry of entries) meals.push(entry);
     return saveDay(dayKey, meals);
   }
 
-  function removeMealFromDay(id, dayKey) {
+  function removeMealsFromDay(ids, dayKey) {
+    const idSet = new Set(ids);
     const meals = getDay(dayKey);
-    const idx = meals.findIndex((m) => m.id === id);
-    if (idx === -1) return null;
-    const [removed] = meals.splice(idx, 1);
-    return saveDay(dayKey, meals) ? removed : null;
+    const removed = meals.filter((m) => idSet.has(m.id));
+    if (removed.length === 0) return [];
+    const remaining = meals.filter((m) => !idSet.has(m.id));
+    return saveDay(dayKey, remaining) ? removed : [];
   }
 
   function refreshActiveViews() {
@@ -982,15 +1434,17 @@
     if (!$('#view-report').hidden) renderReport();
   }
 
-  function logEntryWithUndo(entry, dayKey = selectedDateKey, { toastText, onUndoExtra } = {}) {
-    if (!addMealToDay(entry, dayKey)) return false;
+  function logEntriesWithUndo(entries, dayKey = selectedDateKey, { toastText, onUndoExtra } = {}) {
+    if (!entries.length || !addMealsToDay(entries, dayKey)) return false;
     if ($('#view-today').hidden) showView('view-today');
     else renderToday();
 
-    toast(toastText || `+${fmt(entry.kcal)} kcal hinzugefügt`, {
+    const totalKcal = entries.reduce((acc, e) => acc + (Number(e.kcal) || 0), 0);
+    const addedIds = entries.map((e) => e.id);
+    toast(toastText || `+${fmt(totalKcal)} kcal hinzugefügt`, {
       actionLabel: 'Rückgängig',
       onAction: () => {
-        if (removeMealFromDay(entry.id, dayKey)) {
+        if (removeMealsFromDay(addedIds, dayKey).length > 0) {
           if (onUndoExtra) onUndoExtra();
           refreshActiveViews();
         }
@@ -1000,39 +1454,154 @@
   }
 
   function deleteMeal(id, dayKey = selectedDateKey) {
-    const removed = removeMealFromDay(id, dayKey);
+    const [removed] = removeMealsFromDay([id], dayKey);
     if (!removed) return;
+    expandedGroups.delete(id);
     refreshActiveViews();
     toast(`„${removed.name}“ gelöscht`, {
       actionLabel: 'Rückgängig',
       onAction: () => {
-        if (addMealToDay(removed, dayKey)) refreshActiveViews();
+        if (addMealsToDay([removed], dayKey)) refreshActiveViews();
+      },
+    });
+  }
+
+  function deleteSubItem(groupId, subId, dayKey = selectedDateKey) {
+    const meals = getDay(dayKey);
+    const idx = meals.findIndex((m) => m.id === groupId);
+    if (idx === -1 || !isGroupMeal(meals[idx])) return;
+
+    const prevGroup = JSON.parse(JSON.stringify(meals[idx]));
+    const targetSub = prevGroup.subItems.find((s) => s.id === subId);
+    if (!targetSub) return;
+
+    const updated = removeSubItemFromGroup(meals[idx], subId);
+    if (updated === null) {
+      meals.splice(idx, 1);
+      expandedGroups.delete(groupId);
+    } else {
+      meals[idx] = updated;
+      if (!isGroupMeal(updated)) expandedGroups.delete(groupId);
+    }
+
+    if (!saveDay(dayKey, meals)) return;
+    refreshActiveViews();
+
+    toast(`„${targetSub.name}“ gelöscht`, {
+      actionLabel: 'Rückgängig',
+      onAction: () => {
+        const list = getDay(dayKey);
+        const curIdx = list.findIndex((m) => m.id === (updated ? updated.id : groupId));
+        if (curIdx !== -1) list[curIdx] = prevGroup;
+        else list.push(prevGroup);
+        expandedGroups.add(prevGroup.id);
+        if (saveDay(dayKey, list)) refreshActiveViews();
       },
     });
   }
 
   // ---------------------------------------------------------------------------
-  // Edit meal (+ "Für KI merken") — targets editingDayKey
+  // Edit meal / sub-item (+ Live Gram Rescaling + "Für KI merken")
   // ---------------------------------------------------------------------------
   const editSheet = $('#editSheet');
   const editForm = $('#editForm');
-  let editingId = null;
+  const editTitle = $('#editTitle');
+  const editGrams = $('#editGrams');
+  const editAmountLabel = $('#editAmountLabel');
+  const editUnitLabel = $('#editUnitLabel');
+  const editFractionChips = $('#editFractionChips');
+
+  let editingMealId = null;
+  let editingSubId = null;
   let editingDayKey = null;
   let editingOrigName = '';
   let editingWasRemembered = false;
+  let editingUnit = 'g';
+  let editingBase = null;
+  let editMacrosManuallyEdited = false;
   setupSheet(editSheet);
 
-  function openEdit(id, dayKey = selectedDateKey) {
-    const meal = getDay(dayKey).find((m) => m.id === id);
-    if (!meal) return;
-    editingId = id;
+  function syncEditFractionChips() {
+    const curGrams = parseStrictNonNeg(editGrams.value);
+    const bg = parseStrictNonNeg(editingBase?.grams);
+    $$('.preset-pill', editFractionChips).forEach((btn) => {
+      const pct = Number(btn.dataset.pct);
+      let active = false;
+      if (!editMacrosManuallyEdited && bg !== null && bg > 0 && curGrams !== null) {
+        const expected = Math.max(1, Math.round(bg * (pct / 100)));
+        active = Math.abs(curGrams - expected) <= 0.5;
+      }
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function openEdit({ mealId, subId = null, dayKey = selectedDateKey }) {
+    const meals = getDay(dayKey);
+    const parent = meals.find((m) => m.id === mealId);
+    if (!parent) return;
+
+    const target = subId && isGroupMeal(parent) ? parent.subItems.find((s) => s.id === subId) : parent;
+    if (!target) return;
+
+    editingMealId = mealId;
+    editingSubId = subId;
     editingDayKey = dayKey;
-    editingOrigName = meal.name;
-    editingWasRemembered = isRemembered(meal.name);
-    editForm.elements.name.value = meal.name;
-    for (const k of ['kcal', 'protein', 'carbs', 'fat']) editForm.elements[k].value = Math.round(meal[k] || 0);
+    editingOrigName = target.name;
+    editingWasRemembered = isRemembered(target.name);
+    editingUnit = cleanUnit(target.unit);
+    editingBase = normalizeMealBase(target);
+    editMacrosManuallyEdited = false;
+
+    editTitle.textContent = subId ? 'Bestandteil bearbeiten' : 'Mahlzeit bearbeiten';
+    editAmountLabel.textContent = `Menge (${editingUnit})`;
+    editUnitLabel.textContent = editingUnit;
+    const g = parseStrictNonNeg(target.grams);
+    editGrams.value = g !== null && g > 0 ? String(Math.round(g * 10) / 10) : '';
+
+    editForm.elements.name.value = target.name;
+    for (const k of ['kcal', 'protein', 'carbs', 'fat']) {
+      editForm.elements[k].value = Math.round(target[k] || 0);
+    }
     editForm.elements.remember.checked = editingWasRemembered;
+    syncEditFractionChips();
     editSheet.showModal();
+  }
+
+  editGrams.addEventListener('input', () => {
+    const newG = parseStrictNonNeg(editGrams.value);
+    const bg = parseStrictNonNeg(editingBase?.grams);
+    if (bg !== null && bg > 0 && newG !== null) {
+      const scaled = rescaleFromBase(editingBase, newG);
+      editForm.elements.kcal.value = scaled.kcal;
+      editForm.elements.protein.value = scaled.protein;
+      editForm.elements.carbs.value = scaled.carbs;
+      editForm.elements.fat.value = scaled.fat;
+      editMacrosManuallyEdited = false;
+    }
+    syncEditFractionChips();
+  });
+
+  editFractionChips.addEventListener('click', (e) => {
+    const pill = e.target.closest('.preset-pill');
+    if (!pill || !editingBase) return;
+    const pct = Number(pill.dataset.pct);
+    const scaled = rescaleByPercent(editingBase, pct);
+    if (scaled.grams !== null) {
+      editGrams.value = String(scaled.grams);
+    }
+    editForm.elements.kcal.value = scaled.kcal;
+    editForm.elements.protein.value = scaled.protein;
+    editForm.elements.carbs.value = scaled.carbs;
+    editForm.elements.fat.value = scaled.fat;
+    editMacrosManuallyEdited = false;
+    $$('.preset-pill', editFractionChips).forEach((b) => b.setAttribute('aria-pressed', String(b === pill)));
+  });
+
+  for (const k of ['kcal', 'protein', 'carbs', 'fat']) {
+    editForm.elements[k].addEventListener('input', () => {
+      editMacrosManuallyEdited = true;
+      $$('.preset-pill', editFractionChips).forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    });
   }
 
   editForm.addEventListener('submit', (e) => {
@@ -1049,21 +1618,59 @@
       toast('Bitte Name und gültige Zahlen eingeben.', { error: true });
       return;
     }
+
+    const rawGramsText = editGrams.value.trim();
+    let nextGrams = null;
+    if (rawGramsText !== '') {
+      const parsedG = parseStrictNonNeg(rawGramsText);
+      if (parsedG === null || parsedG <= 0 || parsedG > 10000) {
+        toast('Bitte eine gültige Menge eingeben.', { error: true });
+        editGrams.focus();
+        return;
+      }
+      nextGrams = Math.round(parsedG * 10) / 10;
+    }
+
     const targetDay = editingDayKey || selectedDateKey;
     const meals = getDay(targetDay);
-    const meal = meals.find((m) => m.id === editingId);
-    if (!meal) {
+    const mealIdx = meals.findIndex((m) => m.id === editingMealId);
+    if (mealIdx === -1) {
       editSheet.close();
       return;
     }
+
     const cleanName = name.slice(0, 80);
-    Object.assign(meal, { name: cleanName }, vals);
+    const updates = { name: cleanName, ...vals };
+    if (nextGrams !== null) {
+      updates.grams = nextGrams;
+      updates.unit = editingUnit;
+      const hadBaseGrams = parseStrictNonNeg(editingBase?.grams);
+      if (editMacrosManuallyEdited || hadBaseGrams === null || hadBaseGrams <= 0) {
+        updates.base = { grams: nextGrams, ...vals };
+      } else {
+        updates.base = { ...editingBase };
+      }
+    } else if (editMacrosManuallyEdited) {
+      updates.base = { grams: null, ...vals };
+    }
+
+    if (editingSubId && isGroupMeal(meals[mealIdx])) {
+      meals[mealIdx] = updateSubItemInGroup(meals[mealIdx], editingSubId, updates);
+    } else {
+      Object.assign(meals[mealIdx], updates);
+    }
+
     if (!saveDay(targetDay, meals)) return;
 
     const remember = !!f.remember.checked;
     let feedback = 'Gespeichert';
     if (remember) {
-      if (upsertMemory({ name: cleanName, ...vals }, editingWasRemembered ? editingOrigName : null)) {
+      const memPayload = { name: cleanName, ...vals };
+      if (nextGrams !== null) {
+        memPayload.grams = nextGrams;
+        memPayload.unit = editingUnit;
+      }
+      if (upsertMemory(memPayload, editingWasRemembered ? editingOrigName : null)) {
         feedback = 'Gespeichert & für KI gemerkt';
       }
     } else if (editingWasRemembered) {
@@ -1077,10 +1684,13 @@
   });
 
   $('#editDelete').addEventListener('click', () => {
-    const id = editingId;
+    const mealId = editingMealId;
+    const subId = editingSubId;
     const targetDay = editingDayKey || selectedDateKey;
     editSheet.close();
-    if (id) deleteMeal(id, targetDay);
+    if (!mealId) return;
+    if (subId) deleteSubItem(mealId, subId, targetDay);
+    else deleteMeal(mealId, targetDay);
   });
 
   // ---------------------------------------------------------------------------
@@ -1118,18 +1728,20 @@
     const list = sortAndFilterMemory(getMemory());
     memoryCount.textContent = String(list.length);
     memoryList.innerHTML = list
-      .map(
-        (m) => `
+      .map((m) => {
+        const amount = renderAmountTag(m);
+        const prefix = amount ? `${amount} · ` : '';
+        return `
       <li class="memory-item">
         <div class="memory-info">
           <span class="memory-name">${esc(m.name)}</span>
-          <span class="memory-vals">${fmt(m.kcal)} kcal · P ${fmt(m.protein)} · C ${fmt(m.carbs)} · F ${fmt(m.fat)}</span>
+          <span class="memory-vals">${esc(prefix)}${fmt(m.kcal)} kcal · P ${fmt(m.protein)} · C ${fmt(m.carbs)} · F ${fmt(m.fat)}</span>
         </div>
         <button type="button" class="icon-btn icon-btn-delete" data-del-memory="${esc(m.name)}" aria-label="${esc(m.name)} aus KI-Gedächtnis löschen">
           <svg aria-hidden="true"><use href="#i-trash"/></svg>
         </button>
-      </li>`,
-      )
+      </li>`;
+      })
       .join('');
     memoryEmpty.hidden = list.length > 0;
   }
@@ -1197,7 +1809,6 @@
       document.body.append(a);
       a.click();
       a.remove();
-      // Delay revokeObjectURL so iOS Safari standalone PWA completes the download
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       toast('Backup exportiert');
     } catch (err) {
@@ -1250,7 +1861,6 @@
     const { dayCount } = pendingImportSummary;
 
     try {
-      // Remove existing app keys only after validation has completely succeeded
       const existingDayKeys = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -1272,6 +1882,7 @@
     }
 
     resetImportPreview();
+    expandedGroups.clear();
     fillTargets(getTargets());
     renderMemory();
     refreshActiveViews();
@@ -1306,7 +1917,6 @@
     const t = getTargets();
     const now = new Date();
 
-    // 1. Smart 7-Day Rolling Average (today + previous 6 calendar days, totalKcal > 0 only)
     const rolling = computeRolling7DayAverage(getDay, t, now);
     $('#rollingSample').textContent =
       rolling.activeDays === 0
@@ -1317,7 +1927,6 @@
     $('#rollingKcalDelta').textContent = formatDelta(rolling.kcalDelta, 'kcal', t.kcal);
     $('#rollingProteinDelta').textContent = formatDelta(rolling.proteinDelta, 'g', t.protein);
 
-    // 2. Period stats & bar chart (7 or 30 days)
     const days = [];
     for (let i = reportRange - 1; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i, 12, 0, 0, 0);
@@ -1382,6 +1991,315 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Shared Gemini API Helper
+  // ---------------------------------------------------------------------------
+  let activeRequestJob = null;
+
+  function errorForStatus(status) {
+    if (status === 404) return 'Analyse-Dienst nicht gefunden (API nicht deployt).';
+    if (status === 413) return 'Das Foto ist zu groß.';
+    if (status === 429) return 'Zu viele Anfragen – bitte kurz warten.';
+    if (status >= 500) return 'Serverfehler bei der Analyse. Bitte erneut versuchen.';
+    return `Analyse fehlgeschlagen (HTTP ${status}).`;
+  }
+
+  function cancelActiveRequest() {
+    if (activeRequestJob) {
+      activeRequestJob.userCancelled = true;
+      activeRequestJob.controller.abort();
+      activeRequestJob = null;
+    }
+  }
+
+  async function requestAiAnalysis({ image = null, text = '' }) {
+    if (!navigator.onLine) {
+      throw new Error('Keine Internetverbindung.');
+    }
+    const controller = new AbortController();
+    const job = { controller, userCancelled: false, timedOut: false };
+    activeRequestJob = job;
+    const timer = setTimeout(() => {
+      job.timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+
+    try {
+      const userMemory = getMemory().map((m) => {
+        const out = { name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat };
+        if (m.grams) {
+          out.grams = m.grams;
+          out.unit = cleanUnit(m.unit);
+        }
+        return out;
+      });
+      const body = { text };
+      if (userMemory.length > 0) body.userMemory = userMemory;
+      if (image) {
+        body.imageBase64 = image.base64;
+        body.mimeType = image.mimeType;
+      }
+
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        /* non-JSON response */
+      }
+      if (!res.ok) throw new Error((data && data.error) || errorForStatus(res.status));
+
+      const normalized = normalizeAiPayload(data);
+      if (!normalized) throw new Error('Ungültige Antwort vom Server.');
+      return normalized;
+    } catch (err) {
+      if (job.userCancelled) {
+        const cancelled = new Error('cancelled');
+        cancelled.isCancelled = true;
+        throw cancelled;
+      }
+      if (job.timedOut) {
+        throw new Error('Zeitüberschreitung – die Analyse dauert zu lange. Bitte erneut versuchen.');
+      }
+      if (err instanceof TypeError) {
+        throw new Error('Netzwerkfehler – bitte Verbindung prüfen.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (activeRequestJob === job) activeRequestJob = null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Multi-Item AI Ergebnis-Sheet (Review + Live Scaling + Grouping)
+  // ---------------------------------------------------------------------------
+  const reviewSheet = $('#reviewSheet');
+  const reviewForm = $('#reviewForm');
+  const reviewItemsList = $('#reviewItemsList');
+  const reviewGroupWrap = $('#reviewGroupWrap');
+  const reviewGroupToggle = $('#reviewGroupToggle');
+  const reviewGroupNameWrap = $('#reviewGroupNameWrap');
+  const reviewGroupNameInput = $('#reviewGroupNameInput');
+  const reviewRemember = $('#reviewRemember');
+  const reviewTotalKcal = $('#reviewTotalKcal');
+  const reviewTotalMacros = $('#reviewTotalMacros');
+  const reviewAddBtn = $('#reviewAddBtn');
+  const reviewDiscardBtn = $('#reviewDiscardBtn');
+  setupSheet(reviewSheet);
+
+  let reviewState = null; // { source, targetDay, items: [...] }
+
+  function updateReviewTotalsAndGroupUI() {
+    if (!reviewState) return;
+    const checked = reviewState.items.filter((it) => it.checked);
+    const totals = sumMeals(checked);
+
+    reviewTotalKcal.textContent = fmt(totals.kcal);
+    reviewTotalMacros.textContent = `P ${fmt(totals.protein)} · C ${fmt(totals.carbs)} · F ${fmt(totals.fat)}`;
+    reviewAddBtn.disabled = checked.length === 0;
+
+    const canGroup = checked.length >= 2;
+    reviewGroupWrap.hidden = !canGroup;
+    reviewGroupNameWrap.hidden = !canGroup || !reviewGroupToggle.checked;
+  }
+
+  function openReviewSheet(aiResult, { portionPct = 100, source = 'text', targetDay = selectedDateKey } = {}) {
+    const factor = (parseStrictNonNeg(portionPct) ?? 100) / 100;
+    const items = aiResult.items.map((item) => {
+      const base = {
+        grams: item.grams,
+        kcal: item.kcal,
+        protein: item.protein,
+        carbs: item.carbs,
+        fat: item.fat,
+      };
+      const scaledGrams = Math.max(1, Math.round(item.grams * factor));
+      const scaled = rescaleFromBase(base, scaledGrams);
+      return {
+        checked: true,
+        name: item.name,
+        unit: item.unit,
+        base,
+        grams: scaledGrams,
+        ...scaled,
+      };
+    });
+
+    reviewState = { source, targetDay, items };
+
+    reviewItemsList.innerHTML = items
+      .map(
+        (it, idx) => `
+      <li class="review-item" data-idx="${idx}">
+        <div class="review-item-top">
+          <input type="checkbox" class="review-check" data-field="checked" checked aria-label="${esc(it.name)} übernehmen">
+          <input type="text" class="review-name-input" data-field="name" value="${esc(it.name)}" maxlength="80" autocomplete="off" aria-label="Name">
+        </div>
+        <div class="review-item-bottom">
+          <div class="review-gram-wrap">
+            <input type="text" class="review-gram-input" data-field="grams" inputmode="decimal" value="${it.grams}" autocomplete="off" aria-label="Menge in ${esc(it.unit)}">
+            <span class="review-gram-unit" aria-hidden="true">${esc(it.unit)}</span>
+          </div>
+          <span class="review-item-macros" data-role="macros"><strong>${fmt(it.kcal)} kcal</strong> · P ${fmt(it.protein)} · C ${fmt(it.carbs)} · F ${fmt(it.fat)}</span>
+        </div>
+      </li>`,
+      )
+      .join('');
+
+    const hasGroup = items.length >= 2 && Boolean(aiResult.groupName);
+    reviewGroupToggle.checked = hasGroup;
+    reviewGroupNameInput.value = aiResult.groupName || (items.length >= 2 ? 'Mahlzeit' : '');
+    reviewRemember.checked = false;
+
+    updateReviewTotalsAndGroupUI();
+    if (!reviewSheet.open) reviewSheet.showModal();
+  }
+
+  reviewItemsList.addEventListener('input', (e) => {
+    if (!reviewState) return;
+    const row = e.target.closest('.review-item');
+    if (!row) return;
+    const idx = Number(row.dataset.idx);
+    const item = reviewState.items[idx];
+    if (!item) return;
+
+    const field = e.target.dataset.field;
+    if (field === 'name') {
+      item.name = e.target.value;
+    } else if (field === 'grams') {
+      const parsed = parseStrictNonNeg(e.target.value);
+      const nextGrams = parsed !== null ? Math.min(10000, parsed) : 0;
+      item.grams = nextGrams;
+      const scaled = rescaleFromBase(item.base, nextGrams);
+      Object.assign(item, scaled);
+      const readout = $('[data-role="macros"]', row);
+      if (readout) {
+        readout.innerHTML = `<strong>${fmt(item.kcal)} kcal</strong> · P ${fmt(item.protein)} · C ${fmt(item.carbs)} · F ${fmt(item.fat)}`;
+      }
+      updateReviewTotalsAndGroupUI();
+    }
+  });
+
+  reviewItemsList.addEventListener('change', (e) => {
+    if (!reviewState) return;
+    if (e.target.dataset.field !== 'checked') return;
+    const row = e.target.closest('.review-item');
+    if (!row) return;
+    const idx = Number(row.dataset.idx);
+    const item = reviewState.items[idx];
+    if (!item) return;
+    item.checked = !!e.target.checked;
+    row.classList.toggle('unchecked', !item.checked);
+    updateReviewTotalsAndGroupUI();
+  });
+
+  reviewGroupToggle.addEventListener('change', () => {
+    if (reviewGroupToggle.checked && !reviewGroupNameInput.value.trim()) {
+      reviewGroupNameInput.value = 'Mahlzeit';
+    }
+    updateReviewTotalsAndGroupUI();
+  });
+
+  reviewDiscardBtn.addEventListener('click', () => {
+    reviewState = null;
+    reviewSheet.close();
+  });
+
+  reviewSheet.addEventListener('close', () => {
+    reviewState = null;
+  });
+
+  reviewForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!reviewState) return;
+
+    const chosen = reviewState.items.filter((it) => it.checked);
+    if (chosen.length === 0) {
+      toast('Bitte mindestens einen Eintrag auswählen.', { error: true });
+      return;
+    }
+
+    const nowTs = tsForDateKey(reviewState.targetDay);
+    const asGroup = chosen.length >= 2 && reviewGroupToggle.checked;
+    const remember = !!reviewRemember.checked;
+    const savedMemoryNames = [];
+    let entriesToLog = [];
+
+    if (asGroup) {
+      const gName = (reviewGroupNameInput.value.replace(/\s+/g, ' ').trim() || 'Mahlzeit').slice(0, 60);
+      const subItems = chosen.map((it) => {
+        const cleanName = (it.name.replace(/\s+/g, ' ').trim() || 'Mahlzeit').slice(0, 80);
+        const gramsVal = it.grams > 0 ? Math.round(it.grams * 10) / 10 : it.base.grams;
+        return {
+          id: uid(),
+          name: cleanName,
+          grams: gramsVal,
+          unit: it.unit,
+          kcal: it.kcal,
+          protein: it.protein,
+          carbs: it.carbs,
+          fat: it.fat,
+          base: { ...it.base },
+        };
+      });
+      const groupEntry = recalculateGroupTotals({
+        id: uid(),
+        name: gName,
+        kcal: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        ts: nowTs,
+        source: reviewState.source,
+        subItems,
+      });
+      entriesToLog = [groupEntry];
+      if (remember) {
+        if (upsertMemory({ name: groupEntry.name, kcal: groupEntry.kcal, protein: groupEntry.protein, carbs: groupEntry.carbs, fat: groupEntry.fat, useCount: 1, lastUsed: Date.now() })) {
+          savedMemoryNames.push(groupEntry.name);
+        }
+      }
+    } else {
+      entriesToLog = chosen.map((it, idx) => {
+        const cleanName = (it.name.replace(/\s+/g, ' ').trim() || 'Mahlzeit').slice(0, 80);
+        const gramsVal = it.grams > 0 ? Math.round(it.grams * 10) / 10 : it.base.grams;
+        const entry = {
+          id: uid(),
+          name: cleanName,
+          grams: gramsVal,
+          unit: it.unit,
+          kcal: it.kcal,
+          protein: it.protein,
+          carbs: it.carbs,
+          fat: it.fat,
+          base: { ...it.base },
+          ts: nowTs + idx,
+          source: reviewState.source,
+        };
+        if (remember) {
+          if (upsertMemory({ name: entry.name, grams: entry.grams, unit: entry.unit, kcal: entry.kcal, protein: entry.protein, carbs: entry.carbs, fat: entry.fat, useCount: 1, lastUsed: Date.now() })) {
+            savedMemoryNames.push(entry.name);
+          }
+        }
+        return entry;
+      });
+    }
+
+    const targetDay = reviewState.targetDay;
+    reviewState = null;
+    reviewSheet.close();
+    logEntriesWithUndo(entriesToLog, targetDay, {
+      onUndoExtra: savedMemoryNames.length > 0 ? () => savedMemoryNames.forEach((n) => removeMemory(n)) : null,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // Hybrid Barcode Scanner + OpenFoodFacts + Portion Bottom Sheet
   // ---------------------------------------------------------------------------
   const barcodeSheet = $('#barcodeSheet');
@@ -1397,22 +2315,30 @@
   const barcodeChips = $('#barcodeChips');
   const barcodeRemember = $('#barcodeRemember');
   const barcodeFallbackBtn = $('#barcodeFallbackBtn');
+  const barcodeFallbackLabel = $('.btn-label', barcodeFallbackBtn);
   const photoBtn = $('#photoBtn');
   const photoBtnLabel = $('#photoBtnLabel');
   setupSheet(barcodeSheet);
 
   let activeBarcodeProduct = null;
+  let barcodeFallbackImage = null;
+  let barcodeFallbackPct = 100;
   let zxingReaderPromise = null;
-  let handingOffToAi = false;
 
-  function setPhotoScanning(on) {
+  function setPhotoPreparing(on) {
     photoBtn.disabled = on;
     photoBtn.classList.toggle('loading', on);
-    photoBtnLabel.textContent = on ? 'Prüfe …' : 'Foto';
+    photoBtnLabel.textContent = on ? 'Lädt …' : 'Foto';
+  }
+
+  function setBarcodeFallbackLoading(on) {
+    barcodeFallbackBtn.disabled = on;
+    barcodeFallbackBtn.classList.toggle('loading', on);
+    barcodeFallbackLabel.textContent = on ? 'Analysiere …' : 'Stattdessen mit KI prüfen';
   }
 
   async function detectWithNativeBarcodeDetector(canvas) {
-    if (!('BarcodeDetector' in window)) return undefined; // undefined = unsupported
+    if (!('BarcodeDetector' in window)) return undefined;
     const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
     let formats = wanted;
     if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
@@ -1426,7 +2352,7 @@
       const raw = typeof hit.rawValue === 'string' ? hit.rawValue.trim() : '';
       if (/^\d{8,14}$/.test(raw)) return raw;
     }
-    return null; // supported, ran cleanly, no barcode in photo
+    return null;
   }
 
   async function getZxingOneDReader() {
@@ -1479,7 +2405,6 @@
       const direct = decodeCanvasWithZxing(reader, scanCanvas);
       if (direct) return direct;
 
-      // Retry rotated 90° for vertical barcodes on portrait photos if time remains
       if (Date.now() < deadlineMs - 180) {
         const rotated = rotateCanvas90(scanCanvas);
         try {
@@ -1495,6 +2420,7 @@
   }
 
   async function detectBarcodeWithTimeout(scanCanvas, timeoutMs = BARCODE_TIMEOUT_MS) {
+    if (!scanCanvas || !scanCanvas.width || !scanCanvas.height) return null;
     const deadline = Date.now() + timeoutMs;
     let timer = 0;
     try {
@@ -1540,15 +2466,12 @@
     return Math.min(10000, n);
   }
 
-  function buildPortionMealName(product, grams) {
-    const gRound = Math.round(grams * 10) / 10;
-    const gLabel = nf1.format(gRound);
-    const base = product.brand && !normName(product.name).includes(normName(product.brand))
-      ? `${product.name} (${product.brand})`
-      : product.name;
-    const hasWeightAlready = new RegExp(`\\b${Math.round(gRound)}\\s*(?:g|ml)\\b`, 'i').test(base);
-    const full = hasWeightAlready ? base : `${base} · ${gLabel} g`;
-    return full.slice(0, 80);
+  function buildPortionMealName(product) {
+    const base =
+      product.brand && !normName(product.name).includes(normName(product.brand))
+        ? `${product.name} (${product.brand})`
+        : product.name;
+    return base.slice(0, 80);
   }
 
   function updateBarcodePreview() {
@@ -1566,23 +2489,27 @@
     });
   }
 
-  function openBarcodeSheet(product) {
+  function openBarcodeSheet(product, { portionPct = 100, fallbackImage = null } = {}) {
     activeBarcodeProduct = product;
-    handingOffToAi = false;
+    barcodeFallbackImage = fallbackImage;
+    barcodeFallbackPct = portionPct;
+    setBarcodeFallbackLoading(false);
+
     barcodeBrand.textContent = product.brand || `EAN ${product.code}`;
     barcodeTitle.textContent = product.name;
     const p100 = product.per100;
     barcodePer100.textContent =
       `Pro 100 g: ${fmt(p100.kcal)} kcal · P ${fmt1(p100.protein)} g · C ${fmt1(p100.carbs)} g · F ${fmt1(p100.fat)} g`;
 
+    const initialGrams = Math.max(1, Math.round(product.defaultGrams * (portionPct / 100)));
     barcodeChips.innerHTML = product.chips
       .map(
         (c) =>
-          `<button type="button" class="gram-chip" data-grams="${c.grams}" aria-pressed="${c.grams === product.defaultGrams}">${esc(c.label)}</button>`,
+          `<button type="button" class="gram-chip" data-grams="${c.grams}" aria-pressed="${c.grams === initialGrams}">${esc(c.label)}</button>`,
       )
       .join('');
 
-    barcodeGrams.value = String(product.defaultGrams);
+    barcodeGrams.value = String(initialGrams);
     barcodeRemember.checked = false;
     updateBarcodePreview();
 
@@ -1609,166 +2536,183 @@
     }
 
     const scaled = scalePortion(activeBarcodeProduct.per100, grams);
-    const mealName = buildPortionMealName(activeBarcodeProduct, grams);
+    const mealName = buildPortionMealName(activeBarcodeProduct);
     const targetDay = selectedDateKey;
+    const roundedGrams = Math.round(grams * 10) / 10;
     const entry = {
       id: uid(),
       name: mealName,
+      grams: roundedGrams,
+      unit: 'g',
       ...scaled,
+      base: {
+        grams: 100,
+        kcal: Math.round(activeBarcodeProduct.per100.kcal),
+        protein: Math.round(activeBarcodeProduct.per100.protein),
+        carbs: Math.round(activeBarcodeProduct.per100.carbs),
+        fat: Math.round(activeBarcodeProduct.per100.fat),
+      },
       ts: tsForDateKey(targetDay),
       source: 'barcode',
     };
 
     const remember = !!barcodeRemember.checked;
     if (remember) {
-      upsertMemory({ name: mealName, ...scaled, useCount: 1, lastUsed: Date.now() });
+      upsertMemory({ name: mealName, grams: roundedGrams, unit: 'g', ...scaled, useCount: 1, lastUsed: Date.now() });
     }
 
-    pendingImage = null;
+    barcodeFallbackImage = null;
     activeBarcodeProduct = null;
     barcodeSheet.close();
-    logEntryWithUndo(entry, targetDay, {
+    logEntriesWithUndo([entry], targetDay, {
       toastText: `+${fmt(entry.kcal)} kcal hinzugefügt`,
       onUndoExtra: remember ? () => removeMemory(mealName) : null,
     });
   });
 
-  barcodeFallbackBtn.addEventListener('click', () => {
-    if (!pendingImage) {
-      barcodeSheet.close();
+  barcodeFallbackBtn.addEventListener('click', async () => {
+    if (!barcodeFallbackImage || activeRequestJob) {
+      if (!barcodeFallbackImage) barcodeSheet.close();
       return;
     }
-    handingOffToAi = true;
-    activeBarcodeProduct = null;
-    barcodeSheet.close();
-    openAnalyze('photo');
-    void runAnalyzeRequest();
+    const image = barcodeFallbackImage;
+    const pct = barcodeFallbackPct;
+    const targetDay = selectedDateKey;
+    setBarcodeFallbackLoading(true);
+    try {
+      const aiResult = await requestAiAnalysis({ image, text: '' });
+      barcodeFallbackImage = null;
+      activeBarcodeProduct = null;
+      barcodeSheet.close();
+      openReviewSheet(aiResult, { portionPct: pct, source: 'photo', targetDay });
+    } catch (err) {
+      if (err && err.isCancelled) return;
+      toast(err && err.message ? err.message : 'Analyse fehlgeschlagen.', { error: true });
+    } finally {
+      setBarcodeFallbackLoading(false);
+    }
   });
 
   barcodeSheet.addEventListener('close', () => {
+    cancelActiveRequest();
+    setBarcodeFallbackLoading(false);
     activeBarcodeProduct = null;
-    if (!handingOffToAi) {
-      pendingImage = null;
-    }
-    handingOffToAi = false;
+    barcodeFallbackImage = null;
   });
 
   // ---------------------------------------------------------------------------
-  // Analyze flow (Foto / Text + 1-Tap KI-Gedächtnis Chips + userMemory injection)
+  // Photo Staging Sheet (Context Note + 4 Portion Presets BEFORE Analysis)
   // ---------------------------------------------------------------------------
-  const analyzeSheet = $('#analyzeSheet');
-  const analyzeForm = $('#analyzeForm');
-  const analyzeTitle = $('#analyzeTitle');
-  const analyzeText = $('#analyzeText');
-  const analyzeBtn = $('#analyzeBtn');
-  const analyzeLabel = $('.btn-label', analyzeBtn);
-  const previewWrap = $('#previewWrap');
-  const previewImg = $('#previewImg');
-  const memoryChipsWrap = $('#memoryChipsWrap');
-  const memoryChips = $('#memoryChips');
+  const photoStagingSheet = $('#photoStagingSheet');
+  const photoStagingForm = $('#photoStagingForm');
+  const stagingImg = $('#stagingImg');
+  const stagingRetakeBtn = $('#stagingRetakeBtn');
+  const stagingText = $('#stagingText');
+  const stagingPresets = $('#stagingPresets');
+  const stagingAnalyzeBtn = $('#stagingAnalyzeBtn');
+  const stagingAnalyzeLabel = $('.btn-label', stagingAnalyzeBtn);
   const fileInput = $('#fileInput');
-  setupSheet(analyzeSheet);
+  setupSheet(photoStagingSheet);
 
-  let pendingImage = null; // { base64, mimeType, dataUrl }
-  let inFlight = null; // { controller, userCancelled, timedOut }
-  let visibleChipItems = [];
+  let stagedPhoto = null; // { compressed, scanCanvas }
+  let stagedPortionPct = 100;
+  let stagingBusy = false;
 
-  function setLoading(on) {
-    analyzeBtn.disabled = on;
-    analyzeBtn.classList.toggle('loading', on);
-    analyzeBtn.setAttribute('aria-busy', String(on));
-    analyzeLabel.textContent = on ? 'Analysiere …' : 'Analysieren';
-    analyzeText.readOnly = on;
+  function releaseStagedCanvas() {
+    if (stagedPhoto && stagedPhoto.scanCanvas) {
+      stagedPhoto.scanCanvas.width = stagedPhoto.scanCanvas.height = 0;
+      stagedPhoto.scanCanvas = null;
+    }
   }
 
-  function renderMemoryChips(filterQuery = '') {
-    if (pendingImage) {
-      memoryChipsWrap.hidden = true;
-      memoryChips.innerHTML = '';
-      visibleChipItems = [];
-      return;
-    }
-    visibleChipItems = sortAndFilterMemory(getMemory(), filterQuery);
-    if (visibleChipItems.length === 0) {
-      memoryChipsWrap.hidden = true;
-      memoryChips.innerHTML = '';
-      return;
-    }
-    memoryChipsWrap.hidden = false;
-    memoryChips.innerHTML = visibleChipItems
-      .map(
-        (m, idx) => `
-        <button type="button" class="memory-chip" role="listitem" data-chip-idx="${idx}" aria-label="${esc(m.name)}, ${fmt(m.kcal)} Kilokalorien sofort hinzufügen">
-          <span class="memory-chip-name">${esc(m.name)}</span>
-          <span class="memory-chip-kcal">${fmt(m.kcal)} kcal</span>
-        </button>`,
-      )
-      .join('');
+  function setStagingLoading(on) {
+    stagingBusy = on;
+    stagingAnalyzeBtn.disabled = on;
+    stagingAnalyzeBtn.classList.toggle('loading', on);
+    stagingAnalyzeBtn.setAttribute('aria-busy', String(on));
+    stagingAnalyzeLabel.textContent = on ? 'Analysiere …' : 'Analysieren';
+    stagingText.readOnly = on;
+    stagingRetakeBtn.disabled = on;
   }
 
-  memoryChips.addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-chip-idx]');
-    if (!chip || inFlight) return;
-    const item = visibleChipItems[Number(chip.dataset.chipIdx)];
-    if (!item) return;
+  function setStagingPortion(pct) {
+    stagedPortionPct = pct;
+    $$('.preset-pill', stagingPresets).forEach((b) =>
+      b.setAttribute('aria-pressed', String(Number(b.dataset.pct) === pct)),
+    );
+  }
 
-    const targetDay = selectedDateKey;
-    const prevUseState = recordMemoryUse(item.name);
-    const entry = {
-      id: uid(),
-      name: item.name,
-      kcal: item.kcal,
-      protein: item.protein,
-      carbs: item.carbs,
-      fat: item.fat,
-      ts: tsForDateKey(targetDay),
-      source: 'memory',
-    };
+  function openPhotoStaging(assets) {
+    releaseStagedCanvas();
+    stagedPhoto = assets;
+    stagingImg.src = assets.compressed.dataUrl;
+    stagingText.value = '';
+    setStagingPortion(100);
+    setStagingLoading(false);
+    if (!photoStagingSheet.open) photoStagingSheet.showModal();
+  }
 
-    analyzeSheet.close();
-    logEntryWithUndo(entry, targetDay, {
-      toastText: `+${fmt(entry.kcal)} kcal hinzugefügt`,
-      onUndoExtra: () => restoreMemoryUse(item.name, prevUseState),
-    });
+  stagingPresets.addEventListener('click', (e) => {
+    if (stagingBusy) return;
+    const pill = e.target.closest('.preset-pill');
+    if (!pill) return;
+    setStagingPortion(Number(pill.dataset.pct));
   });
 
-  function openAnalyze(mode) {
-    setLoading(false);
-    analyzeText.value = '';
-    if (mode === 'photo' && pendingImage) {
-      analyzeTitle.textContent = 'Foto analysieren';
-      previewImg.src = pendingImage.dataUrl;
-      previewWrap.hidden = false;
-      analyzeText.rows = 2;
-      analyzeText.placeholder = 'Optional: z.B. 2 Packungen, mit extra Öl...';
-      renderMemoryChips('');
-    } else {
-      pendingImage = null;
-      analyzeTitle.textContent = 'Mahlzeit beschreiben';
-      previewImg.removeAttribute('src');
-      previewWrap.hidden = true;
-      analyzeText.rows = 3;
-      analyzeText.placeholder = "z.B. 2 Cheeseburger von McDonald's";
-      renderMemoryChips('');
-    }
-    if (!analyzeSheet.open) analyzeSheet.showModal();
-    if (mode === 'text') analyzeText.focus();
-    else analyzeBtn.focus({ focusVisible: false });
-  }
-
-  analyzeText.addEventListener('input', () => {
-    if (!pendingImage) renderMemoryChips(analyzeText.value);
-  });
-
-  $('#textBtn').addEventListener('click', () => openAnalyze('text'));
-
-  photoBtn.addEventListener('click', () => {
-    if (photoBtn.disabled) return;
+  stagingRetakeBtn.addEventListener('click', () => {
+    if (stagingBusy) return;
     fileInput.value = '';
     fileInput.click();
   });
 
-  /** Decode image once to create both the <=1200px barcode canvas and <=1024px JPEG payload. */
+  photoStagingSheet.addEventListener('close', () => {
+    cancelActiveRequest();
+    setStagingLoading(false);
+    releaseStagedCanvas();
+    stagedPhoto = null;
+    stagingImg.removeAttribute('src');
+    stagingText.blur();
+  });
+
+  photoStagingForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (stagingBusy || !stagedPhoto) return;
+
+    const hint = stagingText.value.trim();
+    const portionPct = stagedPortionPct;
+    const targetDay = selectedDateKey;
+    const compressed = stagedPhoto.compressed;
+    const scanCanvas = stagedPhoto.scanCanvas;
+    setStagingLoading(true);
+
+    try {
+      // Smart Hybrid Flow: if text hint is empty, try fast Barcode + OpenFoodFacts first
+      if (!hint && scanCanvas) {
+        const code = await detectBarcodeWithTimeout(scanCanvas, BARCODE_TIMEOUT_MS);
+        const product = code ? await lookupOpenFoodFacts(code) : null;
+        if (!photoStagingSheet.open) return; // user dismissed sheet while scanning
+        if (product) {
+          setStagingLoading(false);
+          photoStagingSheet.close();
+          openBarcodeSheet(product, { portionPct, fallbackImage: compressed });
+          return;
+        }
+      }
+
+      // Hint entered OR no valid barcode match -> send photo + optional hint + userMemory to /api/analyze
+      const aiResult = await requestAiAnalysis({ image: compressed, text: hint });
+      setStagingLoading(false);
+      photoStagingSheet.close();
+      openReviewSheet(aiResult, { portionPct, source: 'photo', targetDay });
+    } catch (err) {
+      if (err && err.isCancelled) return;
+      toast(err && err.message ? err.message : 'Analyse fehlgeschlagen.', { error: true });
+    } finally {
+      setStagingLoading(false);
+    }
+  });
+
+  /** Decode image once to create both the <=1024px JPEG payload and <=1200px barcode canvas. */
   async function preparePhotoAssets(file) {
     if (file.type && !file.type.startsWith('image/')) throw new Error('Keine Bilddatei');
     const url = URL.createObjectURL(file);
@@ -1820,42 +2764,122 @@
     }
   }
 
+  photoBtn.addEventListener('click', () => {
+    if (photoBtn.disabled) return;
+    fileInput.value = '';
+    fileInput.click();
+  });
+
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
-    setPhotoScanning(true);
-    let scanCanvas = null;
+    setPhotoPreparing(true);
     try {
       const assets = await preparePhotoAssets(file);
-      pendingImage = assets.compressed;
-      scanCanvas = assets.scanCanvas;
-
-      // Step 1: Fast client-side barcode scan (strict 1.5s cap)
-      const code = await detectBarcodeWithTimeout(scanCanvas, BARCODE_TIMEOUT_MS);
-      scanCanvas.width = scanCanvas.height = 0;
-      scanCanvas = null;
-
-      // Step 2: OpenFoodFacts lookup (3s cap) + 0ms Atwater plausibility math-check
-      const product = code ? await lookupOpenFoodFacts(code) : null;
-
-      setPhotoScanning(false);
-      if (product) {
-        openBarcodeSheet(product);
-      } else {
-        // Seamless automatic fallback to Gemini /api/analyze with zero extra taps
-        openAnalyze('photo');
-        void runAnalyzeRequest();
-      }
+      setPhotoPreparing(false);
+      openPhotoStaging(assets);
     } catch (err) {
       console.error(err);
-      pendingImage = null;
-      setPhotoScanning(false);
+      setPhotoPreparing(false);
       toast('Foto konnte nicht verarbeitet werden. Bitte erneut versuchen.', { error: true });
     } finally {
-      if (scanCanvas) scanCanvas.width = scanCanvas.height = 0;
       fileInput.value = '';
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Text Sheet (+ 1-Tap KI-Gedächtnis Chips -> Multi-Item Review Sheet)
+  // ---------------------------------------------------------------------------
+  const analyzeSheet = $('#analyzeSheet');
+  const analyzeForm = $('#analyzeForm');
+  const analyzeText = $('#analyzeText');
+  const analyzeBtn = $('#analyzeBtn');
+  const analyzeLabel = $('.btn-label', analyzeBtn);
+  const memoryChipsWrap = $('#memoryChipsWrap');
+  const memoryChips = $('#memoryChips');
+  setupSheet(analyzeSheet);
+
+  let visibleChipItems = [];
+  let textBusy = false;
+
+  function setTextLoading(on) {
+    textBusy = on;
+    analyzeBtn.disabled = on;
+    analyzeBtn.classList.toggle('loading', on);
+    analyzeBtn.setAttribute('aria-busy', String(on));
+    analyzeLabel.textContent = on ? 'Analysiere …' : 'Analysieren';
+    analyzeText.readOnly = on;
+  }
+
+  function renderMemoryChips(filterQuery = '') {
+    visibleChipItems = sortAndFilterMemory(getMemory(), filterQuery);
+    if (visibleChipItems.length === 0) {
+      memoryChipsWrap.hidden = true;
+      memoryChips.innerHTML = '';
+      return;
+    }
+    memoryChipsWrap.hidden = false;
+    memoryChips.innerHTML = visibleChipItems
+      .map(
+        (m, idx) => `
+        <button type="button" class="memory-chip" role="listitem" data-chip-idx="${idx}" aria-label="${esc(m.name)}, ${fmt(m.kcal)} Kilokalorien sofort hinzufügen">
+          <span class="memory-chip-name">${esc(m.name)}</span>
+          <span class="memory-chip-kcal">${fmt(m.kcal)} kcal</span>
+        </button>`,
+      )
+      .join('');
+  }
+
+  memoryChips.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-chip-idx]');
+    if (!chip || textBusy) return;
+    const item = visibleChipItems[Number(chip.dataset.chipIdx)];
+    if (!item) return;
+
+    const targetDay = selectedDateKey;
+    const prevUseState = recordMemoryUse(item.name);
+    const entry = {
+      id: uid(),
+      name: item.name,
+      kcal: item.kcal,
+      protein: item.protein,
+      carbs: item.carbs,
+      fat: item.fat,
+      ts: tsForDateKey(targetDay),
+      source: 'memory',
+    };
+    if (item.grams && item.grams > 0) {
+      entry.grams = item.grams;
+      entry.unit = cleanUnit(item.unit);
+      entry.base = {
+        grams: item.grams,
+        kcal: item.kcal,
+        protein: item.protein,
+        carbs: item.carbs,
+        fat: item.fat,
+      };
+    }
+
+    analyzeSheet.close();
+    logEntriesWithUndo([entry], targetDay, {
+      toastText: `+${fmt(entry.kcal)} kcal hinzugefügt`,
+      onUndoExtra: () => restoreMemoryUse(item.name, prevUseState),
+    });
+  });
+
+  function openTextSheet() {
+    setTextLoading(false);
+    analyzeText.value = '';
+    renderMemoryChips('');
+    if (!analyzeSheet.open) analyzeSheet.showModal();
+    analyzeText.focus();
+  }
+
+  analyzeText.addEventListener('input', () => {
+    renderMemoryChips(analyzeText.value);
+  });
+
+  $('#textBtn').addEventListener('click', openTextSheet);
 
   analyzeText.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -1865,111 +2889,35 @@
   });
 
   analyzeSheet.addEventListener('close', () => {
-    if (inFlight) {
-      inFlight.userCancelled = true;
-      inFlight.controller.abort();
-    }
+    cancelActiveRequest();
+    setTextLoading(false);
     analyzeText.blur();
   });
 
-  function errorForStatus(status) {
-    if (status === 404) return 'Analyse-Dienst nicht gefunden (API nicht deployt).';
-    if (status === 413) return 'Das Foto ist zu groß.';
-    if (status === 429) return 'Zu viele Anfragen – bitte kurz warten.';
-    if (status >= 500) return 'Serverfehler bei der Analyse. Bitte erneut versuchen.';
-    return `Analyse fehlgeschlagen (HTTP ${status}).`;
-  }
-
-  async function runAnalyzeRequest() {
-    if (inFlight) return;
+  analyzeForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (textBusy) return;
 
     const text = analyzeText.value.trim();
-    if (!pendingImage && !text) {
+    if (!text) {
       toast('Bitte beschreibe kurz deine Mahlzeit.', { error: true });
       analyzeText.focus();
       return;
     }
-    if (!navigator.onLine) {
-      toast('Keine Internetverbindung.', { error: true });
-      return;
-    }
 
     const targetDay = selectedDateKey;
-    const controller = new AbortController();
-    const job = { controller, userCancelled: false, timedOut: false };
-    inFlight = job;
-    const timer = setTimeout(() => {
-      job.timedOut = true;
-      controller.abort();
-    }, REQUEST_TIMEOUT_MS);
-    setLoading(true);
-
+    setTextLoading(true);
     try {
-      const userMemory = getMemory().map(({ name, kcal, protein, carbs, fat }) => ({
-        name,
-        kcal,
-        protein,
-        carbs,
-        fat,
-      }));
-      const body = { text };
-      if (userMemory.length > 0) body.userMemory = userMemory;
-      if (pendingImage) {
-        body.imageBase64 = pendingImage.base64;
-        body.mimeType = pendingImage.mimeType;
-      }
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-
-      let data = null;
-      try {
-        data = await res.json();
-      } catch {
-        /* non-JSON response */
-      }
-      if (!res.ok) throw new Error((data && data.error) || errorForStatus(res.status));
-
-      const entry = {
-        id: uid(),
-        name: (typeof data?.name === 'string' && data.name.trim().slice(0, 80)) || 'Mahlzeit',
-        kcal: clampInt(data?.kcal, 0, 20000),
-        protein: clampInt(data?.protein, 0, 2000),
-        carbs: clampInt(data?.carbs, 0, 2000),
-        fat: clampInt(data?.fat, 0, 2000),
-        ts: tsForDateKey(targetDay),
-        source: pendingImage ? 'photo' : 'text',
-      };
-      if ([entry.kcal, entry.protein, entry.carbs, entry.fat].some((v) => v === null)) {
-        throw new Error('Ungültige Antwort vom Server.');
-      }
-
-      inFlight = null;
-      pendingImage = null;
+      const aiResult = await requestAiAnalysis({ image: null, text });
+      setTextLoading(false);
       analyzeSheet.close();
-      logEntryWithUndo(entry, targetDay, {
-        toastText: `${entry.name} · +${fmt(entry.kcal)} kcal`,
-      });
+      openReviewSheet(aiResult, { portionPct: 100, source: 'text', targetDay });
     } catch (err) {
-      if (job.userCancelled) return;
-      let msg;
-      if (job.timedOut) msg = 'Zeitüberschreitung – die Analyse dauert zu lange. Bitte erneut versuchen.';
-      else if (err instanceof TypeError) msg = 'Netzwerkfehler – bitte Verbindung prüfen.';
-      else msg = err && err.message ? err.message : 'Analyse fehlgeschlagen.';
-      toast(msg, { error: true });
+      if (err && err.isCancelled) return;
+      toast(err && err.message ? err.message : 'Analyse fehlgeschlagen.', { error: true });
     } finally {
-      clearTimeout(timer);
-      if (inFlight === job) inFlight = null;
-      setLoading(false);
+      setTextLoading(false);
     }
-  }
-
-  analyzeForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    void runAnalyzeRequest();
   });
 
   // ---------------------------------------------------------------------------
@@ -1992,7 +2940,7 @@
   window.addEventListener('storage', () => {
     refreshActiveViews();
     if (settingsSheet.open) renderMemory();
-    if (analyzeSheet.open && !pendingImage) renderMemoryChips(analyzeText.value);
+    if (analyzeSheet.open) renderMemoryChips(analyzeText.value);
   });
 
   renderToday();

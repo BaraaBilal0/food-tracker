@@ -36,6 +36,7 @@
     <symbol id="i-barcode" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4.5 6v12M8 6v12M11 6v12M14.5 6v12M17 6v12M19.5 6v12"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v10.5m0 0-4-4m4 4 4-4M5 18.5h14"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M12 15V4.5m0 0-4 4m4-4 4 4M5 18.5h14"/></symbol>
+    <symbol id="i-retake" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M4.5 12a7.5 7.5 0 0 1 13.1-5l1.4-1.4v4.9h-4.9l1.8-1.8a5.2 5.2 0 1 0 1.2 4.8"/></symbol>
   </svg>
 
   <!-- Fixed top floating Liquid Glass bar -->
@@ -54,46 +55,48 @@
   <main>
     <!-- ============ HEUTE ============ -->
     <section id="view-today" class="view" role="tabpanel" aria-labelledby="tab-today">
-      <article class="card summary">
-        <div class="summary-head">
-          <div class="date-nav" role="group" aria-label="Datum wählen">
-            <button type="button" class="nav-chevron" id="prevDayBtn" aria-label="Vorheriger Tag">
-              <svg aria-hidden="true"><use href="#i-prev"/></svg>
-            </button>
-            <button type="button" class="date-label" id="todayLabel" aria-live="polite" disabled>Heute</button>
-            <button type="button" class="nav-chevron" id="nextDayBtn" aria-label="Nächster Tag" disabled>
-              <svg aria-hidden="true"><use href="#i-next"/></svg>
-            </button>
+      <div class="day-stage" id="dayStage">
+        <article class="card summary">
+          <div class="summary-head">
+            <div class="date-nav" role="group" aria-label="Datum wählen">
+              <button type="button" class="nav-chevron" id="prevDayBtn" aria-label="Vorheriger Tag">
+                <svg aria-hidden="true"><use href="#i-prev"/></svg>
+              </button>
+              <button type="button" class="date-label" id="todayLabel" aria-live="polite" disabled>Heute</button>
+              <button type="button" class="nav-chevron" id="nextDayBtn" aria-label="Nächster Tag" disabled>
+                <svg aria-hidden="true"><use href="#i-next"/></svg>
+              </button>
+            </div>
+            <button type="button" class="today-pill" id="jumpTodayBtn" hidden>Heute</button>
           </div>
-          <button type="button" class="today-pill" id="jumpTodayBtn" hidden>Heute</button>
-        </div>
 
-        <p class="kcal-line">
-          <span class="kcal-eaten" id="kcalEaten">0</span>
-          <span class="kcal-target">/ <span id="kcalTarget">3.000</span> kcal</span>
-        </p>
-        <div class="bar bar-lg" aria-hidden="true"><span class="fill fill-kcal" id="kcalBar"></span></div>
-        <p class="kcal-rest" id="kcalRest">3.000 kcal übrig</p>
+          <p class="kcal-line">
+            <span class="kcal-eaten" id="kcalEaten">0</span>
+            <span class="kcal-target">/ <span id="kcalTarget">3.000</span> kcal</span>
+          </p>
+          <div class="bar bar-lg" aria-hidden="true"><span class="fill fill-kcal" id="kcalBar"></span></div>
+          <p class="kcal-rest" id="kcalRest">3.000 kcal übrig</p>
 
-        <div class="macros">
-          <div class="macro" data-macro="protein">
-            <div class="macro-top"><span class="macro-name">Protein</span><span class="macro-val" id="proteinVal">0 / 180 g</span></div>
-            <div class="bar" aria-hidden="true"><span class="fill fill-protein" id="proteinBar"></span></div>
+          <div class="macros">
+            <div class="macro" data-macro="protein">
+              <div class="macro-top"><span class="macro-name">Protein</span><span class="macro-val" id="proteinVal">0 / 180 g</span></div>
+              <div class="bar" aria-hidden="true"><span class="fill fill-protein" id="proteinBar"></span></div>
+            </div>
+            <div class="macro" data-macro="carbs">
+              <div class="macro-top"><span class="macro-name">Carbs</span><span class="macro-val" id="carbsVal">0 / 350 g</span></div>
+              <div class="bar" aria-hidden="true"><span class="fill fill-carbs" id="carbsBar"></span></div>
+            </div>
+            <div class="macro" data-macro="fat">
+              <div class="macro-top"><span class="macro-name">Fett</span><span class="macro-val" id="fatVal">0 / 95 g</span></div>
+              <div class="bar" aria-hidden="true"><span class="fill fill-fat" id="fatBar"></span></div>
+            </div>
           </div>
-          <div class="macro" data-macro="carbs">
-            <div class="macro-top"><span class="macro-name">Carbs</span><span class="macro-val" id="carbsVal">0 / 350 g</span></div>
-            <div class="bar" aria-hidden="true"><span class="fill fill-carbs" id="carbsBar"></span></div>
-          </div>
-          <div class="macro" data-macro="fat">
-            <div class="macro-top"><span class="macro-name">Fett</span><span class="macro-val" id="fatVal">0 / 95 g</span></div>
-            <div class="bar" aria-hidden="true"><span class="fill fill-fat" id="fatBar"></span></div>
-          </div>
-        </div>
-      </article>
+        </article>
 
-      <h2 class="section-title">Mahlzeiten</h2>
-      <ul class="meals" id="mealList" aria-label="Erfasste Mahlzeiten"></ul>
-      <p class="empty" id="emptyState">Noch nichts erfasst. Mach ein Foto oder beschreibe deine Mahlzeit.</p>
+        <h2 class="section-title">Mahlzeiten</h2>
+        <ul class="meals" id="mealList" aria-label="Erfasste Mahlzeiten"></ul>
+        <p class="empty" id="emptyState">Noch nichts erfasst. Mach ein Foto oder beschreibe deine Mahlzeit.</p>
+      </div>
     </section>
 
     <!-- ============ BERICHT ============ -->
@@ -167,25 +170,102 @@
   </nav>
   <input type="file" id="fileInput" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
 
-  <!-- Analyze sheet (photo + text + 1-Tap KI-Gedächtnis chips) -->
+  <!-- Text sheet (+ 1-Tap KI-Gedächtnis chips) -->
   <dialog class="sheet glass" id="analyzeSheet" closedby="any" aria-labelledby="analyzeTitle">
     <form id="analyzeForm" novalidate>
       <div class="grabber" aria-hidden="true"></div>
       <div class="sheet-head">
-        <h2 id="analyzeTitle">Mahlzeit erfassen</h2>
+        <h2 id="analyzeTitle">Mahlzeit beschreiben</h2>
         <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <figure class="preview" id="previewWrap" hidden>
-        <img id="previewImg" alt="Vorschau des aufgenommenen Fotos">
-      </figure>
       <div class="memory-chips-wrap" id="memoryChipsWrap" hidden>
         <div class="memory-chips" id="memoryChips" role="list" aria-label="Schnellauswahl aus KI-Gedächtnis"></div>
       </div>
       <label class="visually-hidden" for="analyzeText">Beschreibung</label>
-      <textarea id="analyzeText" rows="3" maxlength="1000" enterkeyhint="send" autocomplete="off"></textarea>
+      <textarea id="analyzeText" rows="3" maxlength="1000" enterkeyhint="send" autocomplete="off" placeholder="z.B. 2 Cheeseburger von McDonald's"></textarea>
       <button type="submit" class="btn btn-primary btn-xl btn-block" id="analyzeBtn">
         <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
       </button>
+    </form>
+  </dialog>
+
+  <!-- Photo Staging Sheet (context note + 4 portion presets BEFORE analysis) -->
+  <dialog class="sheet glass" id="photoStagingSheet" closedby="any" aria-labelledby="stagingTitle">
+    <form id="photoStagingForm" novalidate>
+      <div class="grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="stagingTitle">Foto prüfen</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+
+      <div class="staging-media">
+        <figure class="staging-thumb">
+          <img id="stagingImg" alt="Vorschau des aufgenommenen Fotos">
+        </figure>
+        <button type="button" class="staging-retake" id="stagingRetakeBtn">
+          <svg aria-hidden="true"><use href="#i-retake"/></svg>
+          <span>Neu</span>
+        </button>
+      </div>
+
+      <label class="visually-hidden" for="stagingText">Hinweis für KI</label>
+      <input type="text" id="stagingText" class="staging-input" maxlength="400" enterkeyhint="send" autocomplete="off" placeholder="Hinweis für KI (z. B. mit Butter, Zero, ohne Soße...)">
+
+      <div class="portion-presets" id="stagingPresets" role="group" aria-label="Anteil der Portion">
+        <button type="button" class="preset-pill" data-pct="25" aria-pressed="false">25 %</button>
+        <button type="button" class="preset-pill" data-pct="50" aria-pressed="false">50 %</button>
+        <button type="button" class="preset-pill" data-pct="75" aria-pressed="false">75 %</button>
+        <button type="button" class="preset-pill" data-pct="100" aria-pressed="true">100 %</button>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-xl btn-block" id="stagingAnalyzeBtn">
+        <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
+      </button>
+    </form>
+  </dialog>
+
+  <!-- Multi-Item AI Ergebnis-Sheet (Review + Live Gram Scaling + Grouping) -->
+  <dialog class="sheet glass" id="reviewSheet" closedby="any" aria-labelledby="reviewTitle">
+    <form id="reviewForm" novalidate>
+      <div class="grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="reviewTitle">Ergebnis</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+
+      <ul class="review-list" id="reviewItemsList" aria-label="Erkannte Bestandteile"></ul>
+
+      <div class="review-group-box" id="reviewGroupWrap" hidden>
+        <label class="toggle-row" for="reviewGroupToggle">
+          <span class="toggle-copy">
+            <span class="toggle-title">Als Gruppe zusammenfassen</span>
+            <span class="toggle-sub">Gemeinsam als aufklappbaren Eintrag speichern</span>
+          </span>
+          <input type="checkbox" switch id="reviewGroupToggle" name="group">
+        </label>
+        <label class="field" id="reviewGroupNameWrap" hidden>
+          <span>Gruppenname</span>
+          <input type="text" id="reviewGroupNameInput" maxlength="60" autocomplete="off" placeholder="z. B. McDonald's Menü">
+        </label>
+      </div>
+
+      <label class="toggle-row" for="reviewRemember">
+        <span class="toggle-copy">
+          <span class="toggle-title">Für KI merken</span>
+          <span class="toggle-sub">Ergebnis im KI-Gedächtnis speichern</span>
+        </span>
+        <input type="checkbox" switch id="reviewRemember" name="remember">
+      </label>
+
+      <div class="review-total" id="reviewTotals" aria-live="polite">
+        <div class="review-total-kcal"><span id="reviewTotalKcal">0</span> <small>kcal</small></div>
+        <div class="review-total-macros" id="reviewTotalMacros">P 0 · C 0 · F 0</div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" id="reviewDiscardBtn">Verwerfen</button>
+        <button type="submit" class="btn btn-primary" id="reviewAddBtn">Hinzufügen</button>
+      </div>
     </form>
   </dialog>
 
@@ -236,12 +316,14 @@
 
       <div class="sheet-actions">
         <button type="submit" class="btn btn-primary btn-xl btn-block" id="barcodeAddBtn">Hinzufügen</button>
-        <button type="button" class="btn-subtle" id="barcodeFallbackBtn">Stattdessen mit KI prüfen</button>
+        <button type="button" class="btn-subtle" id="barcodeFallbackBtn">
+          <span class="spinner" aria-hidden="true"></span><span class="btn-label">Stattdessen mit KI prüfen</span>
+        </button>
       </div>
     </form>
   </dialog>
 
-  <!-- Edit meal sheet -->
+  <!-- Edit meal / sub-item sheet (+ Live Gram Rescaling) -->
   <dialog class="sheet glass" id="editSheet" closedby="any" aria-labelledby="editTitle">
     <form id="editForm">
       <div class="grabber" aria-hidden="true"></div>
@@ -249,6 +331,24 @@
         <h2 id="editTitle">Mahlzeit bearbeiten</h2>
         <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
+
+      <div class="edit-amount-box">
+        <label class="field" for="editGrams">
+          <span id="editAmountLabel">Menge (g)</span>
+          <div class="gram-input-wrap">
+            <input type="text" id="editGrams" name="grams" inputmode="decimal" autocomplete="off" placeholder="optional">
+            <span class="gram-unit" id="editUnitLabel" aria-hidden="true">g</span>
+          </div>
+        </label>
+        <div class="portion-presets portion-presets-5" id="editFractionChips" role="group" aria-label="Portionsfaktor">
+          <button type="button" class="preset-pill" data-pct="25" aria-pressed="false">25 %</button>
+          <button type="button" class="preset-pill" data-pct="50" aria-pressed="false">50 %</button>
+          <button type="button" class="preset-pill" data-pct="75" aria-pressed="false">75 %</button>
+          <button type="button" class="preset-pill" data-pct="100" aria-pressed="true">100 %</button>
+          <button type="button" class="preset-pill" data-pct="150" aria-pressed="false">150 %</button>
+        </div>
+      </div>
+
       <label class="field">
         <span>Name</span>
         <input type="text" name="name" maxlength="80" required autocomplete="off">
