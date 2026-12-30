@@ -791,6 +791,221 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // Schnell-Log Aggregation (Häufig / Zuletzt) & 7-Day AI Recent History
+  // ---------------------------------------------------------------------------
+  function formatRelativeDayLabel(dayOffset) {
+    if (dayOffset <= 0) return 'Heute';
+    if (dayOffset === 1) return 'Gestern';
+    return `Vor ${dayOffset} Tagen`;
+  }
+
+  /** Deep-clone any standalone meal, memory item, or expandable group for 1-Tap logging. */
+  function cloneMealTemplate(template, targetDayKey, sourceOverride = null) {
+    const cleanName =
+      (typeof template?.name === 'string' && template.name.replace(/\s+/g, ' ').trim().slice(0, 80)) || 'Mahlzeit';
+    const entry = {
+      id: uid(),
+      name: cleanName,
+      kcal: clampInt(template?.kcal, 0, 20000) ?? 0,
+      protein: clampInt(template?.protein, 0, 2000) ?? 0,
+      carbs: clampInt(template?.carbs, 0, 2000) ?? 0,
+      fat: clampInt(template?.fat, 0, 2000) ?? 0,
+      ts: tsForDateKey(targetDayKey),
+      source: sourceOverride || template?.source || 'quick',
+    };
+
+    const g = parseStrictNonNeg(template?.grams);
+    if (g !== null && g > 0) {
+      entry.grams = Math.min(10000, Math.round(g * 10) / 10);
+      entry.unit = cleanUnit(template.unit);
+    }
+
+    if (isPlainObject(template?.base)) {
+      const nb = normalizeMealBase({ base: template.base });
+      if (nb.grams !== null && nb.grams > 0) {
+        entry.base = nb;
+      }
+    } else if (entry.grams !== undefined) {
+      entry.base = {
+        grams: entry.grams,
+        kcal: entry.kcal,
+        protein: entry.protein,
+        carbs: entry.carbs,
+        fat: entry.fat,
+      };
+    }
+
+    if (isGroupMeal(template)) {
+      entry.subItems = template.subItems.map((sub) => {
+        const subName =
+          (typeof sub.name === 'string' && sub.name.replace(/\s+/g, ' ').trim().slice(0, 80)) || 'Mahlzeit';
+        const clonedSub = {
+          id: uid(),
+          name: subName,
+          kcal: clampInt(sub.kcal, 0, 20000) ?? 0,
+          protein: clampInt(sub.protein, 0, 2000) ?? 0,
+          carbs: clampInt(sub.carbs, 0, 2000) ?? 0,
+          fat: clampInt(sub.fat, 0, 2000) ?? 0,
+        };
+        const sg = parseStrictNonNeg(sub.grams);
+        if (sg !== null && sg > 0) {
+          clonedSub.grams = Math.min(10000, Math.round(sg * 10) / 10);
+          clonedSub.unit = cleanUnit(sub.unit);
+        }
+        if (isPlainObject(sub.base)) {
+          const sb = normalizeMealBase({ base: sub.base });
+          if (sb.grams !== null && sb.grams > 0) clonedSub.base = sb;
+        } else if (clonedSub.grams !== undefined) {
+          clonedSub.base = {
+            grams: clonedSub.grams,
+            kcal: clonedSub.kcal,
+            protein: clonedSub.protein,
+            carbs: clonedSub.carbs,
+            fat: clonedSub.fat,
+          };
+        }
+        return clonedSub;
+      });
+      return recalculateGroupTotals(entry);
+    }
+
+    return entry;
+  }
+
+  /** Aggregate all logged meals & groups across entire localStorage history (top 30 by count desc, then lastLogged desc). */
+  function buildFrequentMeals(storageLike, limit = 30) {
+    const byName = new Map();
+    const keys = [];
+    for (let i = 0; i < storageLike.length; i++) {
+      const k = storageLike.key(i);
+      if (k && parseLocalDateKey(k)) keys.push(k);
+    }
+    keys.sort(); // chronological ascending
+
+    for (const dayKey of keys) {
+      let meals;
+      try {
+        meals = JSON.parse(storageLike.getItem(dayKey));
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(meals)) continue;
+      const fallbackTs = parseLocalDateKey(dayKey).getTime();
+
+      for (const m of meals) {
+        if (!isPlainObject(m) || typeof m.name !== 'string') continue;
+        const cleanName = m.name.replace(/\s+/g, ' ').trim();
+        const key = normName(cleanName);
+        if (!key) continue;
+        const ts = typeof m.ts === 'number' && Number.isFinite(m.ts) ? m.ts : fallbackTs;
+        const existing = byName.get(key);
+        if (!existing) {
+          byName.set(key, { count: 1, lastLogged: ts, template: m });
+        } else {
+          existing.count += 1;
+          if (ts >= existing.lastLogged) {
+            existing.lastLogged = ts;
+            existing.template = m;
+          }
+        }
+      }
+    }
+
+    return Array.from(byName.values())
+      .sort((a, b) => b.count - a.count || b.lastLogged - a.lastLogged)
+      .slice(0, limit)
+      .map(({ count, lastLogged, template }) => ({
+        count,
+        lastLogged,
+        badge: `${count}×`,
+        template,
+      }));
+  }
+
+  /** List meals & groups logged in the last N days (default 14) in reverse chronological order, deduplicated by name. */
+  function buildRecentMeals(getDayFn, { refDate = new Date(), days = 14, limit = 40 } = {}) {
+    const seen = new Set();
+    const out = [];
+
+    for (let offset = 0; offset < days; offset++) {
+      const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() - offset, 12, 0, 0, 0);
+      const dayKey = toLocalDateKey(d);
+      const dayLabel = formatRelativeDayLabel(offset);
+      const meals = [...getDayFn(dayKey)].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+      for (const m of meals) {
+        if (!isPlainObject(m) || typeof m.name !== 'string') continue;
+        const key = normName(m.name);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          dayOffset: offset,
+          dayLabel,
+          badge: dayLabel,
+          lastLogged: typeof m.ts === 'number' ? m.ts : d.getTime(),
+          template: m,
+        });
+        if (out.length >= limit) return out;
+      }
+    }
+    return out;
+  }
+
+  /** Build compact 7-day recentHistory payload for Text AI contextual matching ("Red Bull von gestern"). */
+  function buildRecentHistoryForAi(getDayFn, { refDate = new Date(), days = 7, limit = 25 } = {}) {
+    const seen = new Set();
+    const out = [];
+
+    const pushCandidate = (item, dayLabel) => {
+      if (out.length >= limit || !isPlainObject(item) || typeof item.name !== 'string') return;
+      const name = item.name.replace(/\s+/g, ' ').trim().slice(0, 80);
+      const key = normName(name);
+      if (!key || seen.has(key)) return;
+      const kcal = clampInt(item.kcal, 0, 20000);
+      const protein = clampInt(item.protein, 0, 2000);
+      const carbs = clampInt(item.carbs, 0, 2000);
+      const fat = clampInt(item.fat, 0, 2000);
+      if ([kcal, protein, carbs, fat].some((v) => v === null)) return;
+      seen.add(key);
+      const entry = { dayLabel, name, kcal, protein, carbs, fat };
+      const g = parseStrictNonNeg(item.grams);
+      if (g !== null && g > 0) {
+        entry.grams = Math.min(10000, Math.round(g));
+        entry.unit = cleanUnit(item.unit);
+      }
+      out.push(entry);
+    };
+
+    for (let offset = 0; offset < days; offset++) {
+      const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() - offset, 12, 0, 0, 0);
+      const dayLabel = formatRelativeDayLabel(offset);
+      const meals = [...getDayFn(toLocalDateKey(d))].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+      for (const m of meals) {
+        pushCandidate(m, dayLabel);
+        if (isGroupMeal(m)) {
+          for (const sub of m.subItems) {
+            pushCandidate(sub, dayLabel);
+          }
+        }
+        if (out.length >= limit) return out;
+      }
+    }
+    return out;
+  }
+
+  function filterQuickItems(items, query = '') {
+    const tokens = normName(query).split(' ').filter(Boolean);
+    if (!tokens.length) return items;
+    return items.filter((entry) => {
+      const tpl = entry.template || entry;
+      const subText = isGroupMeal(tpl) ? tpl.subItems.map((s) => s.name).join(' ') : '';
+      const hay = normName(`${tpl.name || ''} ${subText}`);
+      return tokens.every((tok) => hay.includes(tok));
+    });
+  }
+
   // Expose pure functions for automated Node unit verification
   if (typeof globalThis !== 'undefined') {
     globalThis.__KALORIEN_CORE__ = {
@@ -798,6 +1013,7 @@
       parseLocalDateKey,
       stepDateKey,
       formatDateNavLabel,
+      formatRelativeDayLabel,
       evaluateDaySwipe,
       normalizeMealBase,
       rescaleFromBase,
@@ -807,6 +1023,11 @@
       updateSubItemInGroup,
       removeSubItemFromGroup,
       normalizeAiPayload,
+      cloneMealTemplate,
+      buildFrequentMeals,
+      buildRecentMeals,
+      buildRecentHistoryForAi,
+      filterQuickItems,
       validateOffNutriments,
       parseOffProduct,
       scalePortion,
@@ -821,11 +1042,23 @@
   if (typeof document === 'undefined') return;
 
   // ===========================================================================
-  // Browser DOM Application
+  // Browser DOM Application + Strict iOS Safari Anti-Zoom Guards
   // ===========================================================================
   if (!('switch' in HTMLInputElement.prototype)) {
     document.documentElement.classList.add('no-native-switch');
   }
+
+  // Block iOS Safari pinch/gesture zoom without affecting single-finger scroll or day swipes
+  for (const gestureEv of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(gestureEv, (e) => e.preventDefault(), { passive: false });
+  }
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches && e.touches.length > 1) e.preventDefault();
+    },
+    { passive: false },
+  );
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -1510,6 +1743,7 @@
   const editAmountLabel = $('#editAmountLabel');
   const editUnitLabel = $('#editUnitLabel');
   const editFractionChips = $('#editFractionChips');
+  const editRepeatTodayBtn = $('#editRepeatTodayBtn');
 
   let editingMealId = null;
   let editingSubId = null;
@@ -1518,6 +1752,7 @@
   let editingWasRemembered = false;
   let editingUnit = 'g';
   let editingBase = null;
+  let editingTargetSnapshot = null;
   let editMacrosManuallyEdited = false;
   setupSheet(editSheet);
 
@@ -1550,6 +1785,7 @@
     editingWasRemembered = isRemembered(target.name);
     editingUnit = cleanUnit(target.unit);
     editingBase = normalizeMealBase(target);
+    editingTargetSnapshot = target;
     editMacrosManuallyEdited = false;
 
     editTitle.textContent = subId ? 'Bestandteil bearbeiten' : 'Mahlzeit bearbeiten';
@@ -1563,6 +1799,7 @@
       editForm.elements[k].value = Math.round(target[k] || 0);
     }
     editForm.elements.remember.checked = editingWasRemembered;
+    editRepeatTodayBtn.hidden = dayKey === toLocalDateKey();
     syncEditFractionChips();
     editSheet.showModal();
   }
@@ -1691,6 +1928,42 @@
     if (!mealId) return;
     if (subId) deleteSubItem(mealId, subId, targetDay);
     else deleteMeal(mealId, targetDay);
+  });
+
+  editRepeatTodayBtn.addEventListener('click', () => {
+    if (!editingTargetSnapshot) return;
+    const f = editForm.elements;
+    let sourceTpl = editingTargetSnapshot;
+
+    if (!isGroupMeal(editingTargetSnapshot)) {
+      const name = f.name.value.replace(/\s+/g, ' ').trim();
+      const vals = {
+        kcal: clampInt(f.kcal.value, 0, 20000),
+        protein: clampInt(f.protein.value, 0, 2000),
+        carbs: clampInt(f.carbs.value, 0, 2000),
+        fat: clampInt(f.fat.value, 0, 2000),
+      };
+      if (name && !Object.values(vals).some((v) => v === null)) {
+        const parsedG = parseStrictNonNeg(editGrams.value);
+        sourceTpl = {
+          name: name.slice(0, 80),
+          ...vals,
+          grams: parsedG !== null && parsedG > 0 ? Math.round(parsedG * 10) / 10 : undefined,
+          unit: editingUnit,
+          base:
+            parsedG !== null && parsedG > 0 && !editMacrosManuallyEdited && editingBase && editingBase.grams > 0
+              ? { ...editingBase }
+              : undefined,
+        };
+      }
+    }
+
+    const todayKey = toLocalDateKey();
+    const cloned = cloneMealTemplate(sourceTpl, todayKey, 'quick');
+    editSheet.close();
+    logEntriesWithUndo([cloned], todayKey, {
+      toastText: `+${fmt(cloned.kcal)} kcal für Heute geloggt`,
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -2037,6 +2310,9 @@
       if (image) {
         body.imageBase64 = image.base64;
         body.mimeType = image.mimeType;
+      } else {
+        const recentHistory = buildRecentHistoryForAi(getDay, { refDate: new Date(), days: 7, limit: 25 });
+        if (recentHistory.length > 0) body.recentHistory = recentHistory;
       }
 
       const res = await fetch('/api/analyze', {
@@ -2921,6 +3197,158 @@
   });
 
   // ---------------------------------------------------------------------------
+  // Schnell-Log Sheet (Häufig / Zuletzt / Gemerkt + Live Search + 1-Tap Log)
+  // ---------------------------------------------------------------------------
+  const quickLogSheet = $('#quickLogSheet');
+  const quickSearchInput = $('#quickSearchInput');
+  const quickTabs = $('#quickTabs');
+  const quickLogList = $('#quickLogList');
+  const quickLogEmpty = $('#quickLogEmpty');
+  const quickBtn = $('#quickBtn');
+  setupSheet(quickLogSheet);
+
+  let activeQuickTab = 'frequent';
+  let visibleQuickEntries = [];
+
+  function syncQuickTabsUi() {
+    $$('[role="tab"]', quickTabs).forEach((btn) => {
+      const selected = btn.dataset.qtab === activeQuickTab;
+      btn.setAttribute('aria-selected', String(selected));
+      btn.tabIndex = selected ? 0 : -1;
+    });
+  }
+
+  function getQuickTabItems(tab) {
+    if (tab === 'recent') {
+      return buildRecentMeals(getDay, { refDate: new Date(), days: 14, limit: 40 }).map((item) => ({
+        ...item,
+        fromMemory: false,
+      }));
+    }
+    if (tab === 'memory') {
+      return sortAndFilterMemory(getMemory(), '').map((m) => ({
+        badge: m.useCount > 0 ? `${m.useCount}×` : '',
+        template: m,
+        fromMemory: true,
+      }));
+    }
+    return buildFrequentMeals(localStorage, 30).map((item) => ({
+      ...item,
+      fromMemory: false,
+    }));
+  }
+
+  function renderQuickLog() {
+    const query = quickSearchInput.value.trim();
+    const rawItems = getQuickTabItems(activeQuickTab);
+    visibleQuickEntries = filterQuickItems(rawItems, query);
+
+    if (visibleQuickEntries.length === 0) {
+      quickLogList.innerHTML = '';
+      quickLogEmpty.hidden = false;
+      if (query) {
+        quickLogEmpty.textContent = `Keine Treffer für „${query}“.`;
+      } else if (activeQuickTab === 'recent') {
+        quickLogEmpty.textContent = 'Keine Mahlzeiten in den letzten 14 Tagen.';
+      } else if (activeQuickTab === 'memory') {
+        quickLogEmpty.textContent =
+          'Noch keine Mahlzeiten gemerkt. Aktiviere „Für KI merken“, um Favoriten zu speichern.';
+      } else {
+        quickLogEmpty.textContent =
+          'Noch keine Mahlzeiten geloggt. Häufige Einträge erscheinen hier automatisch.';
+      }
+      return;
+    }
+
+    quickLogEmpty.hidden = true;
+    quickLogList.innerHTML = visibleQuickEntries
+      .map((entry, idx) => {
+        const tpl = entry.template;
+        const grouped = isGroupMeal(tpl);
+        const groupBadge = grouped ? `<span class="quick-badge">${tpl.subItems.length} Teile</span>` : '';
+        const metaBadge = entry.badge ? `<span class="quick-badge">${esc(entry.badge)}</span>` : '';
+        let subLine = '';
+        if (grouped) {
+          subLine = tpl.subItems.map((s) => s.name).join(' · ');
+        } else if (tpl.grams && tpl.grams > 0) {
+          subLine = `${fmt(tpl.grams)} ${cleanUnit(tpl.unit)}`;
+        }
+        return `
+        <li class="quick-item">
+          <button type="button" class="quick-row" data-quick-idx="${idx}" aria-label="${esc(tpl.name)}, ${fmt(tpl.kcal)} Kilokalorien sofort hinzufügen">
+            <span class="quick-row-title">
+              <span class="quick-name">${esc(tpl.name)}</span>
+              ${groupBadge}${metaBadge}
+            </span>
+            <span class="quick-kcal">${fmt(tpl.kcal)} kcal</span>
+            <span class="quick-sub">${subLine ? esc(subLine) : '&nbsp;'}</span>
+            <span class="quick-macros">P ${fmt(tpl.protein)} · C ${fmt(tpl.carbs)} · F ${fmt(tpl.fat)}</span>
+          </button>
+        </li>`;
+      })
+      .join('');
+  }
+
+  function setQuickTab(tab) {
+    if (!['frequent', 'recent', 'memory'].includes(tab)) return;
+    activeQuickTab = tab;
+    syncQuickTabsUi();
+    renderQuickLog();
+  }
+
+  function openQuickLogSheet() {
+    activeQuickTab = 'frequent';
+    quickSearchInput.value = '';
+    syncQuickTabsUi();
+    renderQuickLog();
+    if (!quickLogSheet.open) quickLogSheet.showModal();
+  }
+
+  quickBtn.addEventListener('click', openQuickLogSheet);
+
+  quickTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-qtab]');
+    if (!btn) return;
+    setQuickTab(btn.dataset.qtab);
+  });
+
+  quickTabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const tabs = $$('[role="tab"]', quickTabs);
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx === -1) return;
+    e.preventDefault();
+    const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    setQuickTab(next.dataset.qtab);
+    next.focus();
+  });
+
+  quickSearchInput.addEventListener('input', renderQuickLog);
+
+  quickLogList.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-quick-idx]');
+    if (!row) return;
+    const entry = visibleQuickEntries[Number(row.dataset.quickIdx)];
+    if (!entry || !entry.template) return;
+
+    const targetDay = selectedDateKey;
+    const tpl = entry.template;
+    const shouldTrackMemory = entry.fromMemory || isRemembered(tpl.name);
+    const prevUseState = shouldTrackMemory ? recordMemoryUse(tpl.name) : null;
+    const cloned = cloneMealTemplate(tpl, targetDay, entry.fromMemory ? 'memory' : 'quick');
+
+    quickLogSheet.close();
+    logEntriesWithUndo([cloned], targetDay, {
+      toastText: `+${fmt(cloned.kcal)} kcal hinzugefügt`,
+      onUndoExtra: prevUseState ? () => restoreMemoryUse(tpl.name, prevUseState) : null,
+    });
+  });
+
+  quickLogSheet.addEventListener('close', () => {
+    quickSearchInput.blur();
+  });
+
+  // ---------------------------------------------------------------------------
   // Lifecycle
   // ---------------------------------------------------------------------------
   function refreshIfNewDay() {
@@ -2941,6 +3369,7 @@
     refreshActiveViews();
     if (settingsSheet.open) renderMemory();
     if (analyzeSheet.open) renderMemoryChips(analyzeText.value);
+    if (quickLogSheet.open) renderQuickLog();
   });
 
   renderToday();

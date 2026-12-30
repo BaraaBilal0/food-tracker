@@ -1,7 +1,13 @@
 /**
  * Vercel Serverless Function: POST /api/analyze
  *
- * Body: { imageBase64?: string, mimeType?: string, text?: string, userMemory?: Array<{ name, grams?, unit?, kcal, protein, carbs, fat }> }
+ * Body: {
+ *   imageBase64?: string,
+ *   mimeType?: string,
+ *   text?: string,
+ *   userMemory?: Array<{ name, grams?, unit?, kcal, protein, carbs, fat }>,
+ *   recentHistory?: Array<{ dayLabel, name, grams?, unit?, kcal, protein, carbs, fat }>
+ * }
  * Returns: {
  *   groupName: string | null,
  *   items: Array<{ name: string, grams: int, unit: "g" | "ml", kcal: int, protein: int, carbs: int, fat: int }>
@@ -16,6 +22,7 @@ const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/he
 const MAX_IMAGE_CHARS = 4_000_000; // ~3 MB binary; Vercel's body limit is 4.5 MB
 const MAX_TEXT_CHARS = 1000;
 const MAX_MEMORY_ITEMS = 50;
+const MAX_HISTORY_ITEMS = 25;
 const MAX_RESULT_ITEMS = 25;
 const UPSTREAM_TIMEOUT_MS = 45_000;
 
@@ -93,6 +100,7 @@ export default async function handler(req, res) {
   let imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
   let mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
   const userMemory = sanitizeMemory(body.userMemory);
+  const recentHistory = sanitizeRecentHistory(body.recentHistory);
 
   // Accept data URLs as well ("data:image/jpeg;base64,....")
   const dataUrl = /^data:([\w/+.-]+);base64,/i.exec(imageBase64);
@@ -133,7 +141,7 @@ export default async function handler(req, res) {
   }
   parts.push({ text: prompt });
 
-  const systemInstruction = buildSystemInstruction(userMemory);
+  const systemInstruction = buildSystemInstruction(userMemory, recentHistory);
 
   const payload = {
     systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -222,14 +230,33 @@ export function sanitizeMemory(raw) {
   return out;
 }
 
-/** Append saved user meals to the system prompt when present. */
-export function buildSystemInstruction(userMemory) {
-  if (!userMemory.length) return BASE_SYSTEM_INSTRUCTION;
-  const lines = userMemory.map((m) => {
-    const portion = m.grams ? ` (${m.grams} ${m.unit})` : '';
-    return `- ${JSON.stringify(m.name)}${portion}: kcal=${m.kcal}, protein=${m.protein}g, carbs=${m.carbs}g, fat=${m.fat}g`;
-  });
-  return `${BASE_SYSTEM_INSTRUCTION}
+/** Sanitize recentHistory array (last 7 days) into compact, bounded entries. */
+export function sanitizeRecentHistory(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const out = [];
+  for (const item of raw) {
+    if (out.length >= MAX_HISTORY_ITEMS) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const clean = sanitizeItem(item, { allowDefaultGrams: true });
+    if (!clean || !clean.name || clean.name === 'Mahlzeit') continue;
+    let dayLabel = typeof item.dayLabel === 'string' ? item.dayLabel.replace(/\s+/g, ' ').trim() : '';
+    if (!dayLabel) dayLabel = 'Kürzlich';
+    if (dayLabel.length > 24) dayLabel = dayLabel.slice(0, 24).trimEnd();
+    out.push({ dayLabel, ...clean });
+  }
+  return out;
+}
+
+/** Append saved user meals and recent 7-day history to the system prompt when present. */
+export function buildSystemInstruction(userMemory = [], recentHistory = []) {
+  let prompt = BASE_SYSTEM_INSTRUCTION;
+
+  if (userMemory.length > 0) {
+    const lines = userMemory.map((m) => {
+      const portion = m.grams ? ` (${m.grams} ${m.unit})` : '';
+      return `- ${JSON.stringify(m.name)}${portion}: kcal=${m.kcal}, protein=${m.protein}g, carbs=${m.carbs}g, fat=${m.fat}g`;
+    });
+    prompt += `
 
 KI-Gedächtnis des Nutzers (persönlich gespeicherte Referenz-Mahlzeiten):
 ${lines.join('\n')}
@@ -237,6 +264,24 @@ ${lines.join('\n')}
 Wichtige Regel zum KI-Gedächtnis:
 - Wenn das Foto oder der Text eindeutig zu einer der oben gespeicherten Mahlzeiten passt (auch bei leichter Schreibvariante oder gleicher Zubereitung/Produkt), MUSS du die exakt gespeicherten Werte des Nutzers (name, grams, unit, kcal, protein, carbs, fat) im passenden Eintrag von "items" priorisieren und übernehmen statt neu zu schätzen.
 - Wenn der Nutzer ausdrücklich eine abweichende Menge nennt (z. B. "2x", "halbe Portion", "doppelt"), skaliere die gespeicherten Referenzwerte proportional und runde auf ganze Zahlen.`;
+  }
+
+  if (recentHistory.length > 0) {
+    const historyLines = recentHistory.map((h) => {
+      const portion = h.grams ? ` (${h.grams} ${h.unit})` : '';
+      return `- [${h.dayLabel}] ${JSON.stringify(h.name)}${portion}: kcal=${h.kcal}, protein=${h.protein}g, carbs=${h.carbs}g, fat=${h.fat}g`;
+    });
+    prompt += `
+
+Verlauf der letzten 7 Tage (kürzlich geloggte Mahlzeiten des Nutzers):
+${historyLines.join('\n')}
+
+Wichtige Regel zum Verlauf:
+- Wenn der Nutzer auf eine frühere Mahlzeit verweist (z. B. "Red Bull von gestern", "gleiches Frühstück wie gestern", "nochmal den Shake", "wie vorgestern"), suche den passenden Eintrag im Verlauf (und im KI-Gedächtnis) und übernimm exakt dessen gespeicherte Nährwerte sowie Gewicht/Einheit (name, grams, unit, kcal, protein, carbs, fat) statt neu zu schätzen.
+- Nennt der Nutzer dabei eine andere Menge oder Anzahl (z. B. "2x", "halbe Portion", "300 g"), skaliere die gespeicherten Werte proportional und runde auf ganze Zahlen.`;
+  }
+
+  return prompt;
 }
 
 /** Parse JSON, tolerating code fences or surrounding prose. */

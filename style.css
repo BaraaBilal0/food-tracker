@@ -49,6 +49,7 @@ html {
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  touch-action: manipulation;
   scroll-padding-top: calc(var(--top-chrome) + 8px);
   scroll-padding-bottom: calc(var(--bottom-chrome) + 8px);
 }
@@ -63,12 +64,15 @@ body {
   -webkit-tap-highlight-color: transparent;
   overflow-wrap: break-word;
   font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
 }
 
 h1, h2, h3 { margin: 0; text-wrap: balance; }
 p { margin: 0; }
-button, input, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+button, input, textarea, select { font: inherit; color: inherit; }
+input, textarea, select { font-size: 16px; touch-action: manipulation; }
+button, a, label { touch-action: manipulation; }
+button { cursor: pointer; -webkit-user-select: none; user-select: none; }
 img { max-inline-size: 100%; block-size: auto; display: block; }
 svg { flex: none; }
 [hidden] { display: none !important; }
@@ -812,9 +816,9 @@ main {
 .action-pill {
   pointer-events: auto;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
   align-items: center;
-  inline-size: min(100%, 340px);
+  inline-size: min(100%, 368px);
   padding: 5px;
   border-radius: 999px;
 }
@@ -823,19 +827,21 @@ main {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
+  min-inline-size: 0;
   min-block-size: 50px;
-  padding: 0 20px;
+  padding: 0 10px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--text);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  white-space: nowrap;
   transition: background-color 0.16s ease, transform 0.12s ease;
 }
-.pill-btn svg { inline-size: 20px; block-size: 20px; }
+.pill-btn svg { inline-size: 19px; block-size: 19px; }
 .pill-btn:active { background: rgba(255, 255, 255, 0.13); transform: scale(0.97); }
 
 .pill-divider {
@@ -1537,7 +1543,7 @@ input[type="checkbox"][switch]:focus-visible {
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.32);
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 .review-name-input:focus {
@@ -1558,18 +1564,18 @@ input[type="checkbox"][switch]:focus-visible {
   position: relative;
   display: inline-flex;
   align-items: center;
-  inline-size: 102px;
+  inline-size: 106px;
   flex: none;
 }
 .review-gram-input {
   inline-size: 100%;
-  min-block-size: 36px;
-  padding: 0 30px 0 10px;
+  min-block-size: 38px;
+  padding: 0 32px 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.38);
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1642,6 +1648,151 @@ input[type="checkbox"][switch]:focus-visible {
   border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.28);
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- Schnell-Log Sheet ---------- */
+.quick-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.quick-search-wrap svg {
+  position: absolute;
+  inset-inline-start: 13px;
+  inline-size: 18px;
+  block-size: 18px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.quick-search-input {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0 14px 0 40px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.36);
+  color: var(--text);
+  font-size: 16px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.quick-search-input::placeholder { color: var(--text-2); }
+.quick-search-input:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.quick-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.quick-segmented button {
+  min-block-size: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.quick-segmented button[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.quick-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-block-size: 46dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.quick-list:empty { display: none; }
+
+.quick-item {
+  position: relative;
+}
+.quick-item + .quick-item::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 14px;
+  block-size: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.quick-row {
+  inline-size: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 12px;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  transition: background-color 0.14s ease;
+}
+.quick-row:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.quick-row-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+}
+.quick-name {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quick-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.quick-kcal {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.quick-sub {
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.quick-macros {
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Floating Toast Popover (Smoky Liquid Glass) ---------- */

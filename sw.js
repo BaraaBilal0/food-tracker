@@ -1,5 +1,5 @@
 /* Service worker: network-first app shell with offline fallback. API & OpenFoodFacts calls are never cached. */
-const CACHE = 'kalorien-v4';
+const CACHE = 'kalorien-v5';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
