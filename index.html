@@ -177,291 +177,334 @@
   <input type="file" id="fileInput" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
 
   <!-- Schnell-Log sheet (Häufig / Zuletzt / Gemerkt + live search + 1-tap log) -->
-  <dialog class="sheet glass" id="quickLogSheet" closedby="any" aria-labelledby="quickLogTitle">
-    <div class="sheet-stack">
-      <div class="grabber" aria-hidden="true"></div>
-      <div class="sheet-head">
-        <h2 id="quickLogTitle">Schnell-Log</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  <dialog class="sheet" id="quickLogSheet" closedby="any" aria-labelledby="quickLogTitle">
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-panel glass">
+      <div class="sheet-handle-area">
+        <div class="grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="quickLogTitle">Schnell-Log</h2>
+          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
       </div>
+      <div class="sheet-body">
+        <div class="sheet-stack">
+          <label class="quick-search-wrap" for="quickSearchInput">
+            <svg aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" id="quickSearchInput" class="quick-search-input" placeholder="Suchen..." autocomplete="off" enterkeyhint="search">
+          </label>
 
-      <label class="quick-search-wrap" for="quickSearchInput">
-        <svg aria-hidden="true"><use href="#i-search"/></svg>
-        <input type="search" id="quickSearchInput" class="quick-search-input" placeholder="Suchen..." autocomplete="off" enterkeyhint="search">
-      </label>
+          <div class="quick-segmented" id="quickTabs" role="tablist" aria-label="Kategorie">
+            <button type="button" role="tab" data-qtab="frequent" aria-selected="true">Häufig</button>
+            <button type="button" role="tab" data-qtab="recent" aria-selected="false" tabindex="-1">Zuletzt</button>
+            <button type="button" role="tab" data-qtab="memory" aria-selected="false" tabindex="-1">Gemerkt</button>
+          </div>
 
-      <div class="quick-segmented" id="quickTabs" role="tablist" aria-label="Kategorie">
-        <button type="button" role="tab" data-qtab="frequent" aria-selected="true">Häufig</button>
-        <button type="button" role="tab" data-qtab="recent" aria-selected="false" tabindex="-1">Zuletzt</button>
-        <button type="button" role="tab" data-qtab="memory" aria-selected="false" tabindex="-1">Gemerkt</button>
+          <ul class="quick-list" id="quickLogList" aria-label="Schnellauswahl Mahlzeiten"></ul>
+          <p class="memory-empty" id="quickLogEmpty" hidden>Keine Einträge gefunden.</p>
+        </div>
       </div>
-
-      <ul class="quick-list" id="quickLogList" aria-label="Schnellauswahl Mahlzeiten"></ul>
-      <p class="memory-empty" id="quickLogEmpty" hidden>Keine Einträge gefunden.</p>
     </div>
   </dialog>
 
   <!-- Text sheet (+ 1-Tap KI-Gedächtnis chips) -->
-  <dialog class="sheet glass" id="analyzeSheet" closedby="any" aria-labelledby="analyzeTitle">
-    <form id="analyzeForm" novalidate>
-      <div class="grabber" aria-hidden="true"></div>
-      <div class="sheet-head">
-        <h2 id="analyzeTitle">Mahlzeit beschreiben</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  <dialog class="sheet" id="analyzeSheet" closedby="any" aria-labelledby="analyzeTitle">
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-panel glass">
+      <div class="sheet-handle-area">
+        <div class="grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="analyzeTitle">Mahlzeit beschreiben</h2>
+          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
       </div>
-      <div class="memory-chips-wrap" id="memoryChipsWrap" hidden>
-        <div class="memory-chips" id="memoryChips" role="list" aria-label="Schnellauswahl aus KI-Gedächtnis"></div>
+      <div class="sheet-body">
+        <form id="analyzeForm" novalidate>
+          <div class="memory-chips-wrap" id="memoryChipsWrap" hidden>
+            <div class="memory-chips" id="memoryChips" role="list" aria-label="Schnellauswahl aus KI-Gedächtnis"></div>
+          </div>
+          <label class="visually-hidden" for="analyzeText">Beschreibung</label>
+          <textarea id="analyzeText" rows="3" maxlength="1000" enterkeyhint="send" autocomplete="off" placeholder="z.B. 2 Cheeseburger von McDonald's"></textarea>
+          <button type="submit" class="btn btn-primary btn-xl btn-block" id="analyzeBtn">
+            <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
+          </button>
+        </form>
       </div>
-      <label class="visually-hidden" for="analyzeText">Beschreibung</label>
-      <textarea id="analyzeText" rows="3" maxlength="1000" enterkeyhint="send" autocomplete="off" placeholder="z.B. 2 Cheeseburger von McDonald's"></textarea>
-      <button type="submit" class="btn btn-primary btn-xl btn-block" id="analyzeBtn">
-        <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
-      </button>
-    </form>
+    </div>
   </dialog>
 
   <!-- Photo Staging Sheet (context note + 4 portion presets BEFORE analysis) -->
-  <dialog class="sheet glass" id="photoStagingSheet" closedby="any" aria-labelledby="stagingTitle">
-    <form id="photoStagingForm" novalidate>
-      <div class="grabber" aria-hidden="true"></div>
-      <div class="sheet-head">
-        <h2 id="stagingTitle">Foto prüfen</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  <dialog class="sheet" id="photoStagingSheet" closedby="any" aria-labelledby="stagingTitle">
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-panel glass">
+      <div class="sheet-handle-area">
+        <div class="grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="stagingTitle">Foto prüfen</h2>
+          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
       </div>
+      <div class="sheet-body">
+        <form id="photoStagingForm" novalidate>
+          <div class="staging-media">
+            <figure class="staging-thumb">
+              <img id="stagingImg" alt="Vorschau des aufgenommenen Fotos">
+            </figure>
+            <button type="button" class="staging-retake" id="stagingRetakeBtn">
+              <svg aria-hidden="true"><use href="#i-retake"/></svg>
+              <span>Neu</span>
+            </button>
+          </div>
 
-      <div class="staging-media">
-        <figure class="staging-thumb">
-          <img id="stagingImg" alt="Vorschau des aufgenommenen Fotos">
-        </figure>
-        <button type="button" class="staging-retake" id="stagingRetakeBtn">
-          <svg aria-hidden="true"><use href="#i-retake"/></svg>
-          <span>Neu</span>
-        </button>
+          <label class="visually-hidden" for="stagingText">Hinweis für KI</label>
+          <input type="text" id="stagingText" class="staging-input" maxlength="400" enterkeyhint="send" autocomplete="off" placeholder="Hinweis für KI (z. B. mit Butter, Zero, ohne Soße...)">
+
+          <div class="portion-presets" id="stagingPresets" role="group" aria-label="Anteil der Portion">
+            <button type="button" class="preset-pill" data-pct="25" aria-pressed="false">25 %</button>
+            <button type="button" class="preset-pill" data-pct="50" aria-pressed="false">50 %</button>
+            <button type="button" class="preset-pill" data-pct="75" aria-pressed="false">75 %</button>
+            <button type="button" class="preset-pill" data-pct="100" aria-pressed="true">100 %</button>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-xl btn-block" id="stagingAnalyzeBtn">
+            <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
+          </button>
+        </form>
       </div>
-
-      <label class="visually-hidden" for="stagingText">Hinweis für KI</label>
-      <input type="text" id="stagingText" class="staging-input" maxlength="400" enterkeyhint="send" autocomplete="off" placeholder="Hinweis für KI (z. B. mit Butter, Zero, ohne Soße...)">
-
-      <div class="portion-presets" id="stagingPresets" role="group" aria-label="Anteil der Portion">
-        <button type="button" class="preset-pill" data-pct="25" aria-pressed="false">25 %</button>
-        <button type="button" class="preset-pill" data-pct="50" aria-pressed="false">50 %</button>
-        <button type="button" class="preset-pill" data-pct="75" aria-pressed="false">75 %</button>
-        <button type="button" class="preset-pill" data-pct="100" aria-pressed="true">100 %</button>
-      </div>
-
-      <button type="submit" class="btn btn-primary btn-xl btn-block" id="stagingAnalyzeBtn">
-        <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
-      </button>
-    </form>
+    </div>
   </dialog>
 
   <!-- Multi-Item AI Ergebnis-Sheet (Review + Live Gram Scaling + Grouping) -->
-  <dialog class="sheet glass" id="reviewSheet" closedby="any" aria-labelledby="reviewTitle">
-    <form id="reviewForm" novalidate>
-      <div class="grabber" aria-hidden="true"></div>
-      <div class="sheet-head">
-        <h2 id="reviewTitle">Ergebnis</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  <dialog class="sheet" id="reviewSheet" closedby="any" aria-labelledby="reviewTitle">
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-panel glass">
+      <div class="sheet-handle-area">
+        <div class="grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="reviewTitle">Ergebnis</h2>
+          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
       </div>
+      <div class="sheet-body">
+        <form id="reviewForm" novalidate>
+          <ul class="review-list" id="reviewItemsList" aria-label="Erkannte Bestandteile"></ul>
 
-      <ul class="review-list" id="reviewItemsList" aria-label="Erkannte Bestandteile"></ul>
+          <div class="review-group-box" id="reviewGroupWrap" hidden>
+            <label class="toggle-row" for="reviewGroupToggle">
+              <span class="toggle-copy">
+                <span class="toggle-title">Als Gruppe zusammenfassen</span>
+                <span class="toggle-sub">Gemeinsam als aufklappbaren Eintrag speichern</span>
+              </span>
+              <input type="checkbox" switch id="reviewGroupToggle" name="group">
+            </label>
+            <label class="field" id="reviewGroupNameWrap" hidden>
+              <span>Gruppenname</span>
+              <input type="text" id="reviewGroupNameInput" maxlength="60" autocomplete="off" placeholder="z. B. McDonald's Menü">
+            </label>
+          </div>
 
-      <div class="review-group-box" id="reviewGroupWrap" hidden>
-        <label class="toggle-row" for="reviewGroupToggle">
-          <span class="toggle-copy">
-            <span class="toggle-title">Als Gruppe zusammenfassen</span>
-            <span class="toggle-sub">Gemeinsam als aufklappbaren Eintrag speichern</span>
-          </span>
-          <input type="checkbox" switch id="reviewGroupToggle" name="group">
-        </label>
-        <label class="field" id="reviewGroupNameWrap" hidden>
-          <span>Gruppenname</span>
-          <input type="text" id="reviewGroupNameInput" maxlength="60" autocomplete="off" placeholder="z. B. McDonald's Menü">
-        </label>
+          <label class="toggle-row" for="reviewRemember">
+            <span class="toggle-copy">
+              <span class="toggle-title">Für KI merken</span>
+              <span class="toggle-sub">Ergebnis im KI-Gedächtnis speichern</span>
+            </span>
+            <input type="checkbox" switch id="reviewRemember" name="remember">
+          </label>
+
+          <div class="review-total" id="reviewTotals" aria-live="polite">
+            <div class="review-total-kcal"><span id="reviewTotalKcal">0</span> <small>kcal</small></div>
+            <div class="review-total-macros" id="reviewTotalMacros">P 0 · C 0 · F 0</div>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" id="reviewDiscardBtn">Verwerfen</button>
+            <button type="submit" class="btn btn-primary" id="reviewAddBtn">Hinzufügen</button>
+          </div>
+        </form>
       </div>
-
-      <label class="toggle-row" for="reviewRemember">
-        <span class="toggle-copy">
-          <span class="toggle-title">Für KI merken</span>
-          <span class="toggle-sub">Ergebnis im KI-Gedächtnis speichern</span>
-        </span>
-        <input type="checkbox" switch id="reviewRemember" name="remember">
-      </label>
-
-      <div class="review-total" id="reviewTotals" aria-live="polite">
-        <div class="review-total-kcal"><span id="reviewTotalKcal">0</span> <small>kcal</small></div>
-        <div class="review-total-macros" id="reviewTotalMacros">P 0 · C 0 · F 0</div>
-      </div>
-
-      <div class="btn-row">
-        <button type="button" class="btn btn-secondary" id="reviewDiscardBtn">Verwerfen</button>
-        <button type="submit" class="btn btn-primary" id="reviewAddBtn">Hinzufügen</button>
-      </div>
-    </form>
+    </div>
   </dialog>
 
   <!-- Barcode Portion sheet (OpenFoodFacts hit) -->
-  <dialog class="sheet glass" id="barcodeSheet" closedby="any" aria-labelledby="barcodeTitle">
-    <form id="barcodeForm" novalidate>
-      <div class="grabber" aria-hidden="true"></div>
-      <div class="sheet-head barcode-head">
-        <div class="barcode-title-wrap">
-          <span class="barcode-eyebrow">
-            <svg aria-hidden="true"><use href="#i-barcode"/></svg>
-            <span id="barcodeBrand">Barcode erkannt</span>
-          </span>
-          <h2 id="barcodeTitle">Produkt</h2>
-        </div>
-        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
-      </div>
-
-      <p class="barcode-per100" id="barcodePer100">Pro 100 g: 0 kcal · P 0 g · C 0 g · F 0 g</p>
-
-      <div class="portion-preview" aria-live="polite">
-        <div class="portion-kcal"><span id="barcodeKcal">0</span> <small>kcal</small></div>
-        <div class="portion-macros">
-          <span>Protein <strong id="barcodeP">0 g</strong></span>
-          <span>Carbs <strong id="barcodeC">0 g</strong></span>
-          <span>Fett <strong id="barcodeF">0 g</strong></span>
-        </div>
-      </div>
-
-      <div class="portion-controls">
-        <label class="field" for="barcodeGrams">
-          <span>Menge (Gramm)</span>
-          <div class="gram-input-wrap">
-            <input type="text" id="barcodeGrams" name="grams" inputmode="decimal" autocomplete="off" value="100" required>
-            <span class="gram-unit" aria-hidden="true">g</span>
+  <dialog class="sheet" id="barcodeSheet" closedby="any" aria-labelledby="barcodeTitle">
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-panel glass">
+      <div class="sheet-handle-area">
+        <div class="grabber" aria-hidden="true"></div>
+        <div class="sheet-head barcode-head">
+          <div class="barcode-title-wrap">
+            <span class="barcode-eyebrow">
+              <svg aria-hidden="true"><use href="#i-barcode"/></svg>
+              <span id="barcodeBrand">Barcode erkannt</span>
+            </span>
+            <h2 id="barcodeTitle">Produkt</h2>
           </div>
-        </label>
-        <div class="gram-chips" id="barcodeChips" role="group" aria-label="Schnellauswahl Menge"></div>
+          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
       </div>
+      <div class="sheet-body">
+        <form id="barcodeForm" novalidate>
+          <p class="barcode-per100" id="barcodePer100">Pro 100 g: 0 kcal · P 0 g · C 0 g · F 0 g</p>
 
-      <label class="toggle-row" for="barcodeRemember">
-        <span class="toggle-copy">
-          <span class="toggle-title">Für KI merken</span>
-          <span class="toggle-sub">Diese Portion im KI-Gedächtnis speichern</span>
-        </span>
-        <input type="checkbox" switch id="barcodeRemember" name="remember">
-      </label>
+          <div class="portion-preview" aria-live="polite">
+            <div class="portion-kcal"><span id="barcodeKcal">0</span> <small>kcal</small></div>
+            <div class="portion-macros">
+              <span>Protein <strong id="barcodeP">0 g</strong></span>
+              <span>Carbs <strong id="barcodeC">0 g</strong></span>
+              <span>Fett <strong id="barcodeF">0 g</strong></span>
+            </div>
+          </div>
 
-      <div class="sheet-actions">
-        <button type="submit" class="btn btn-primary btn-xl btn-block" id="barcodeAddBtn">Hinzufügen</button>
-        <button type="button" class="btn-subtle" id="barcodeFallbackBtn">
-          <span class="spinner" aria-hidden="true"></span><span class="btn-label">Stattdessen mit KI prüfen</span>
-        </button>
+          <div class="portion-controls">
+            <label class="field" for="barcodeGrams">
+              <span>Menge (Gramm)</span>
+              <div class="gram-input-wrap">
+                <input type="text" id="barcodeGrams" name="grams" inputmode="decimal" autocomplete="off" value="100" required>
+                <span class="gram-unit" aria-hidden="true">g</span>
+              </div>
+            </label>
+            <div class="gram-chips" id="barcodeChips" role="group" aria-label="Schnellauswahl Menge"></div>
+          </div>
+
+          <label class="toggle-row" for="barcodeRemember">
+            <span class="toggle-copy">
+              <span class="toggle-title">Für KI merken</span>
+              <span class="toggle-sub">Diese Portion im KI-Gedächtnis speichern</span>
+            </span>
+            <input type="checkbox" switch id="barcodeRemember" name="remember">
+          </label>
+
+          <div class="sheet-actions">
+            <button type="submit" class="btn btn-primary btn-xl btn-block" id="barcodeAddBtn">Hinzufügen</button>
+            <button type="button" class="btn-subtle" id="barcodeFallbackBtn">
+              <span class="spinner" aria-hidden="true"></span><span class="btn-label">Stattdessen mit KI prüfen</span>
+            </button>
+          </div>
+        </form>
       </div>
-    </form>
+    </div>
   </dialog>
 
   <!-- Edit meal / sub-item sheet (+ Live Gram Rescaling) -->
-  <dialog class="sheet glass" id="editSheet" closedby="any" aria-labelledby="editTitle">
-    <form id="editForm">
-      <div class="grabber" aria-hidden="true"></div>
-      <div class="sheet-head">
-        <h2 id="editTitle">Mahlzeit bearbeiten</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
-      </div>
-
-      <div class="edit-amount-box">
-        <label class="field" for="editGrams">
-          <span id="editAmountLabel">Menge (g)</span>
-          <div class="gram-input-wrap">
-            <input type="text" id="editGrams" name="grams" inputmode="decimal" autocomplete="off" placeholder="optional">
-            <span class="gram-unit" id="editUnitLabel" aria-hidden="true">g</span>
-          </div>
-        </label>
-        <div class="portion-presets portion-presets-5" id="editFractionChips" role="group" aria-label="Portionsfaktor">
-          <button type="button" class="preset-pill" data-pct="25" aria-pressed="false">25 %</button>
-          <button type="button" class="preset-pill" data-pct="50" aria-pressed="false">50 %</button>
-          <button type="button" class="preset-pill" data-pct="75" aria-pressed="false">75 %</button>
-          <button type="button" class="preset-pill" data-pct="100" aria-pressed="true">100 %</button>
-          <button type="button" class="preset-pill" data-pct="150" aria-pressed="false">150 %</button>
+  <dialog class="sheet" id="editSheet" closedby="any" aria-labelledby="editTitle">
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-panel glass">
+      <div class="sheet-handle-area">
+        <div class="grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="editTitle">Mahlzeit bearbeiten</h2>
+          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </div>
+      <div class="sheet-body">
+        <form id="editForm">
+          <div class="edit-amount-box">
+            <label class="field" for="editGrams">
+              <span id="editAmountLabel">Menge (g)</span>
+              <div class="gram-input-wrap">
+                <input type="text" id="editGrams" name="grams" inputmode="decimal" autocomplete="off" placeholder="optional">
+                <span class="gram-unit" id="editUnitLabel" aria-hidden="true">g</span>
+              </div>
+            </label>
+            <div class="portion-presets portion-presets-5" id="editFractionChips" role="group" aria-label="Portionsfaktor">
+              <button type="button" class="preset-pill" data-pct="25" aria-pressed="false">25 %</button>
+              <button type="button" class="preset-pill" data-pct="50" aria-pressed="false">50 %</button>
+              <button type="button" class="preset-pill" data-pct="75" aria-pressed="false">75 %</button>
+              <button type="button" class="preset-pill" data-pct="100" aria-pressed="true">100 %</button>
+              <button type="button" class="preset-pill" data-pct="150" aria-pressed="false">150 %</button>
+            </div>
+          </div>
 
-      <label class="field">
-        <span>Name</span>
-        <input type="text" name="name" maxlength="80" required autocomplete="off">
-      </label>
-      <div class="field-grid">
-        <label class="field"><span>kcal</span><input type="number" name="kcal" inputmode="numeric" min="0" max="20000" step="1" required></label>
-        <label class="field"><span>Protein (g)</span><input type="number" name="protein" inputmode="numeric" min="0" max="2000" step="1" required></label>
-        <label class="field"><span>Carbs (g)</span><input type="number" name="carbs" inputmode="numeric" min="0" max="2000" step="1" required></label>
-        <label class="field"><span>Fett (g)</span><input type="number" name="fat" inputmode="numeric" min="0" max="2000" step="1" required></label>
+          <label class="field">
+            <span>Name</span>
+            <input type="text" name="name" maxlength="80" required autocomplete="off">
+          </label>
+          <div class="field-grid">
+            <label class="field"><span>kcal</span><input type="number" name="kcal" inputmode="numeric" min="0" max="20000" step="1" required></label>
+            <label class="field"><span>Protein (g)</span><input type="number" name="protein" inputmode="numeric" min="0" max="2000" step="1" required></label>
+            <label class="field"><span>Carbs (g)</span><input type="number" name="carbs" inputmode="numeric" min="0" max="2000" step="1" required></label>
+            <label class="field"><span>Fett (g)</span><input type="number" name="fat" inputmode="numeric" min="0" max="2000" step="1" required></label>
+          </div>
+          <label class="toggle-row" for="editRemember">
+            <span class="toggle-copy">
+              <span class="toggle-title">Für KI merken</span>
+              <span class="toggle-sub">Exakte Werte bei künftigen Analysen nutzen</span>
+            </span>
+            <input type="checkbox" switch id="editRemember" name="remember">
+          </label>
+          <div class="btn-row">
+            <button type="button" class="btn btn-danger" id="editDelete">Löschen</button>
+            <button type="submit" class="btn btn-primary">Speichern</button>
+          </div>
+          <button type="button" class="btn-subtle btn-block" id="editRepeatTodayBtn" hidden>Heute nochmal loggen</button>
+        </form>
       </div>
-      <label class="toggle-row" for="editRemember">
-        <span class="toggle-copy">
-          <span class="toggle-title">Für KI merken</span>
-          <span class="toggle-sub">Exakte Werte bei künftigen Analysen nutzen</span>
-        </span>
-        <input type="checkbox" switch id="editRemember" name="remember">
-      </label>
-      <div class="btn-row">
-        <button type="button" class="btn btn-danger" id="editDelete">Löschen</button>
-        <button type="submit" class="btn btn-primary">Speichern</button>
-      </div>
-      <button type="button" class="btn-subtle btn-block" id="editRepeatTodayBtn" hidden>Heute nochmal loggen</button>
-    </form>
+    </div>
   </dialog>
 
   <!-- Settings (daily targets + KI-Gedächtnis + Daten & Backup) -->
-  <dialog class="sheet glass" id="settingsSheet" closedby="any" aria-labelledby="settingsTitle">
-    <div class="sheet-stack">
-      <div class="grabber" aria-hidden="true"></div>
-      <div class="sheet-head">
-        <h2 id="settingsTitle">Einstellungen</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  <dialog class="sheet" id="settingsSheet" closedby="any" aria-labelledby="settingsTitle">
+    <div class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-panel glass">
+      <div class="sheet-handle-area">
+        <div class="grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="settingsTitle">Einstellungen</h2>
+          <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
       </div>
+      <div class="sheet-body">
+        <div class="sheet-stack">
+          <form id="settingsForm" class="sheet-section">
+            <h3 class="sheet-subhead">Tagesziele</h3>
+            <div class="field-grid">
+              <label class="field"><span>Kalorien (kcal)</span><input type="number" name="kcal" inputmode="numeric" min="500" max="20000" step="1" required></label>
+              <label class="field"><span>Protein (g)</span><input type="number" name="protein" inputmode="numeric" min="0" max="2000" step="1" required></label>
+              <label class="field"><span>Carbs (g)</span><input type="number" name="carbs" inputmode="numeric" min="0" max="2000" step="1" required></label>
+              <label class="field"><span>Fett (g)</span><input type="number" name="fat" inputmode="numeric" min="0" max="2000" step="1" required></label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-secondary" id="settingsReset">Standard</button>
+              <button type="submit" class="btn btn-primary">Speichern</button>
+            </div>
+          </form>
 
-      <form id="settingsForm" class="sheet-section">
-        <h3 class="sheet-subhead">Tagesziele</h3>
-        <div class="field-grid">
-          <label class="field"><span>Kalorien (kcal)</span><input type="number" name="kcal" inputmode="numeric" min="500" max="20000" step="1" required></label>
-          <label class="field"><span>Protein (g)</span><input type="number" name="protein" inputmode="numeric" min="0" max="2000" step="1" required></label>
-          <label class="field"><span>Carbs (g)</span><input type="number" name="carbs" inputmode="numeric" min="0" max="2000" step="1" required></label>
-          <label class="field"><span>Fett (g)</span><input type="number" name="fat" inputmode="numeric" min="0" max="2000" step="1" required></label>
+          <div class="sheet-divider" aria-hidden="true"></div>
+
+          <section class="sheet-section" aria-labelledby="memoryHeading">
+            <div class="memory-head">
+              <h3 class="sheet-subhead" id="memoryHeading">KI-Gedächtnis</h3>
+              <span class="memory-count" id="memoryCount">0</span>
+            </div>
+            <ul class="memory-list" id="memoryList" aria-label="Gemerkte Mahlzeiten"></ul>
+            <p class="memory-empty" id="memoryEmpty">Noch keine Mahlzeiten gemerkt. Tippe auf eine Mahlzeit und aktiviere „Für KI merken“.</p>
+          </section>
+
+          <div class="sheet-divider" aria-hidden="true"></div>
+
+          <section class="sheet-section" aria-labelledby="backupHeading">
+            <h3 class="sheet-subhead" id="backupHeading">Daten &amp; Backup</h3>
+            <p class="backup-note">Mahlzeiten, Tagesziele und KI-Gedächtnis lokal als JSON-Datei sichern oder wiederherstellen.</p>
+            <div class="backup-actions">
+              <button type="button" class="btn btn-secondary" id="exportBackupBtn">
+                <svg aria-hidden="true"><use href="#i-download"/></svg><span>Exportieren</span>
+              </button>
+              <button type="button" class="btn btn-secondary" id="importBackupBtn">
+                <svg aria-hidden="true"><use href="#i-upload"/></svg><span>Importieren</span>
+              </button>
+            </div>
+            <input type="file" id="importFileInput" class="visually-hidden" accept="application/json,.json" tabindex="-1" aria-hidden="true">
+
+            <div class="import-preview" id="importPreview" hidden>
+              <p class="import-summary" id="importSummary"></p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary" id="importCancelBtn">Abbrechen</button>
+                <button type="button" class="btn btn-primary" id="importConfirmBtn">Wiederherstellen</button>
+              </div>
+            </div>
+          </section>
         </div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-secondary" id="settingsReset">Standard</button>
-          <button type="submit" class="btn btn-primary">Speichern</button>
-        </div>
-      </form>
-
-      <div class="sheet-divider" aria-hidden="true"></div>
-
-      <section class="sheet-section" aria-labelledby="memoryHeading">
-        <div class="memory-head">
-          <h3 class="sheet-subhead" id="memoryHeading">KI-Gedächtnis</h3>
-          <span class="memory-count" id="memoryCount">0</span>
-        </div>
-        <ul class="memory-list" id="memoryList" aria-label="Gemerkte Mahlzeiten"></ul>
-        <p class="memory-empty" id="memoryEmpty">Noch keine Mahlzeiten gemerkt. Tippe auf eine Mahlzeit und aktiviere „Für KI merken“.</p>
-      </section>
-
-      <div class="sheet-divider" aria-hidden="true"></div>
-
-      <section class="sheet-section" aria-labelledby="backupHeading">
-        <h3 class="sheet-subhead" id="backupHeading">Daten &amp; Backup</h3>
-        <p class="backup-note">Mahlzeiten, Tagesziele und KI-Gedächtnis lokal als JSON-Datei sichern oder wiederherstellen.</p>
-        <div class="backup-actions">
-          <button type="button" class="btn btn-secondary" id="exportBackupBtn">
-            <svg aria-hidden="true"><use href="#i-download"/></svg><span>Exportieren</span>
-          </button>
-          <button type="button" class="btn btn-secondary" id="importBackupBtn">
-            <svg aria-hidden="true"><use href="#i-upload"/></svg><span>Importieren</span>
-          </button>
-        </div>
-        <input type="file" id="importFileInput" class="visually-hidden" accept="application/json,.json" tabindex="-1" aria-hidden="true">
-
-        <div class="import-preview" id="importPreview" hidden>
-          <p class="import-summary" id="importSummary"></p>
-          <div class="btn-row">
-            <button type="button" class="btn btn-secondary" id="importCancelBtn">Abbrechen</button>
-            <button type="button" class="btn btn-primary" id="importConfirmBtn">Wiederherstellen</button>
-          </div>
-        </div>
-      </section>
+      </div>
     </div>
   </dialog>
 

@@ -110,6 +110,8 @@ svg { flex: none; }
   z-index: 20;
   pointer-events: none;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) max(var(--pad), env(safe-area-inset-right, 0px)) 0 max(var(--pad), env(safe-area-inset-left, 0px));
+  transform-origin: 50% 0%;
+  transition: transform 340ms var(--ease), filter 340ms ease;
 }
 
 .topbar-inner {
@@ -158,16 +160,39 @@ svg { flex: none; }
   padding: 0;
   border-radius: 50%;
   color: var(--text);
-  transition: transform 0.14s ease, background-color 0.18s ease;
+  transition: transform 0.12s ease-out, background-color 0.18s ease;
 }
 .circle-btn svg { inline-size: 21px; block-size: 21px; }
-.circle-btn:active { transform: scale(0.94); background: rgba(54, 54, 60, 0.82); }
+.circle-btn:active { transform: scale(0.96); background: rgba(54, 54, 60, 0.82); }
 
-/* ---------- Scrollable Main Canvas ---------- */
+/* ---------- Scrollable Main Canvas + iOS / Vaul Depth Effect ---------- */
 main {
   max-inline-size: 560px;
   margin-inline: auto;
   padding: var(--top-chrome) max(var(--pad), env(safe-area-inset-right, 0px)) var(--bottom-chrome) max(var(--pad), env(safe-area-inset-left, 0px));
+  transform-origin: 50% calc(var(--scroll-y, 0px) + 50dvh);
+  transition: transform 340ms var(--ease), filter 340ms ease, border-radius 340ms var(--ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.sheet-open main {
+    transform: scale(0.965);
+    border-radius: 18px;
+    filter: brightness(0.75);
+  }
+  html.sheet-open .topbar,
+  html.sheet-open .actionbar {
+    transform: scale(0.965);
+    filter: brightness(0.75);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.sheet-open main,
+  html.sheet-open .topbar,
+  html.sheet-open .actionbar {
+    filter: brightness(0.75);
+  }
 }
 
 /* ---------- Solid Flat iOS 26 Content Cards (NO glass, NO outer borders) ---------- */
@@ -811,6 +836,8 @@ main {
   display: flex;
   justify-content: center;
   padding: 0 max(var(--pad), env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
+  transform-origin: 50% 100%;
+  transition: transform 340ms var(--ease), filter 340ms ease;
 }
 
 .action-pill {
@@ -839,10 +866,10 @@ main {
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
-  transition: background-color 0.16s ease, transform 0.12s ease;
+  transition: background-color 0.16s ease, transform 120ms ease-out;
 }
 .pill-btn svg { inline-size: 19px; block-size: 19px; }
-.pill-btn:active { background: rgba(255, 255, 255, 0.13); transform: scale(0.97); }
+.pill-btn:active { background: rgba(255, 255, 255, 0.13); transform: scale(0.96); }
 
 .pill-divider {
   inline-size: 1px;
@@ -863,14 +890,14 @@ main {
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  transition: transform 0.12s ease, background-color 0.18s ease, opacity 0.18s ease;
+  transition: transform 120ms ease-out, background-color 0.18s ease, opacity 0.18s ease;
 }
-.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:active:not(:disabled) { transform: scale(0.96); }
 .btn svg { inline-size: 20px; block-size: 20px; }
 .btn-xl { min-block-size: 52px; border-radius: 16px; }
 .btn-block { inline-size: 100%; }
 .btn-primary { background: var(--text); color: #000000; }
-.btn-primary:active:not(:disabled) { background: #e5e5ea; }
+.btn-primary:active:not(:disabled) { background: #e5e5ea; transform: scale(0.96); }
 .btn-secondary { background: rgba(255, 255, 255, 0.11); color: var(--text); }
 .btn-secondary:active:not(:disabled) { background: rgba(255, 255, 255, 0.17); }
 .btn-danger { background: rgba(255, 69, 58, 0.15); color: var(--danger); }
@@ -903,52 +930,104 @@ main {
   color: var(--text-2);
   font-size: 14px;
   font-weight: 500;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color 0.15s ease, background-color 0.15s ease, transform 120ms ease-out;
 }
 .btn-subtle:active {
   color: var(--text);
   background: rgba(255, 255, 255, 0.08);
+  transform: scale(0.96);
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- Floating Bottom Sheets (Smoky Liquid Glass) ---------- */
+/* ---------- Floating Bottom Sheets (Vaul / Native iOS 26 Spring Physics) ---------- */
 dialog.sheet {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.sheet[open] {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+dialog.sheet::backdrop {
+  background: transparent;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: rgba(0, 0, 0, 0.56);
+  opacity: 0;
+  touch-action: none;
+  will-change: opacity;
+  transition: opacity 260ms ease;
+}
+dialog.sheet.open .sheet-backdrop {
+  opacity: 1;
+  transition: opacity 340ms ease;
+}
+dialog.sheet.dragging .sheet-backdrop {
+  transition: none;
+}
+
+.sheet-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
   inline-size: 100%;
   max-inline-size: 560px;
   max-block-size: calc(100dvh - env(safe-area-inset-top, 0px) - 24px - var(--kb));
-  margin: auto auto var(--kb);
-  padding: 10px max(var(--pad), env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
+  margin-block-end: var(--kb);
   border-block-end: 0;
   border-radius: 26px 26px 0 0;
   color: var(--text);
+  overflow: hidden;
+  will-change: transform;
+  transform: translate3d(0, 100%, 0);
+  transition: transform 260ms var(--ease), margin-bottom 220ms ease;
+}
+dialog.sheet.open .sheet-panel {
+  transform: translate3d(0, 0, 0);
+  transition: transform 340ms var(--ease), margin-bottom 220ms ease;
+}
+dialog.sheet.dragging .sheet-panel {
+  transition: none;
+}
+
+.sheet-handle-area {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px max(var(--pad), env(safe-area-inset-right, 0px)) 12px max(var(--pad), env(safe-area-inset-left, 0px));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sheet-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-
-  transform: translateY(100%);
-  transition:
-    transform 0.36s var(--ease),
-    margin-bottom 0.22s ease,
-    overlay 0.36s var(--ease) allow-discrete,
-    display 0.36s var(--ease) allow-discrete;
-}
-dialog.sheet[open] { transform: translateY(0); }
-@starting-style {
-  dialog.sheet[open] { transform: translateY(100%); }
-}
-
-dialog.sheet::backdrop {
-  background: rgba(0, 0, 0, 0);
-  overflow: hidden;
-  overscroll-behavior: contain;
-  transition:
-    background-color 0.36s ease,
-    overlay 0.36s allow-discrete,
-    display 0.36s allow-discrete;
-}
-dialog.sheet[open]::backdrop { background: rgba(0, 0, 0, 0.56); }
-@starting-style {
-  dialog.sheet[open]::backdrop { background: rgba(0, 0, 0, 0); }
+  -webkit-overflow-scrolling: touch;
+  padding: 2px max(var(--pad), env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
 }
 
 dialog.sheet form,
@@ -962,9 +1041,9 @@ dialog.sheet form,
 .grabber {
   inline-size: 36px;
   block-size: 5px;
-  margin: 0 auto -4px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.24);
+  margin: 0 auto -2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
 }
 
 .sheet-head {
@@ -1715,6 +1794,7 @@ input[type="checkbox"][switch]:focus-visible {
   max-block-size: 46dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.28);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1742,10 +1822,11 @@ input[type="checkbox"][switch]:focus-visible {
   border: 0;
   background: transparent;
   text-align: start;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.14s ease, transform 120ms ease-out;
 }
 .quick-row:active {
   background: rgba(255, 255, 255, 0.1);
+  transform: scale(0.96);
 }
 
 .quick-row-title {
@@ -1842,5 +1923,16 @@ input[type="checkbox"][switch]:focus-visible {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+  .sheet-panel {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+    transition: opacity 100ms ease !important;
+  }
+  dialog.sheet.open .sheet-panel {
+    opacity: 1;
+  }
+  .sheet-backdrop {
+    transition: opacity 100ms ease !important;
   }
 }
