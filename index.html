@@ -31,6 +31,11 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4.5 7h15M10 11v5.5M14 11v5.5M6.5 7l.9 11.5a2 2 0 0 0 2 1.85h5.2a2 2 0 0 0 2-1.85L17.5 7M9.2 7V4.5a1 1 0 0 1 1-1h3.6a1 1 0 0 1 1 1V7"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 3.5 14 9.5 20 11.5 14 13.5 12 19.5 10 13.5 4 11.5 10 9.5Z"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M14.5 6.5 9 12l5.5 5.5"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9.5 6.5 15 12l-5.5 5.5"/></symbol>
+    <symbol id="i-barcode" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4.5 6v12M8 6v12M11 6v12M14.5 6v12M17 6v12M19.5 6v12"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v10.5m0 0-4-4m4 4 4-4M5 18.5h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M12 15V4.5m0 0-4 4m4-4 4 4M5 18.5h14"/></symbol>
   </svg>
 
   <!-- Fixed top floating Liquid Glass bar -->
@@ -51,7 +56,16 @@
     <section id="view-today" class="view" role="tabpanel" aria-labelledby="tab-today">
       <article class="card summary">
         <div class="summary-head">
-          <span class="eyebrow" id="todayLabel">Heute</span>
+          <div class="date-nav" role="group" aria-label="Datum wählen">
+            <button type="button" class="nav-chevron" id="prevDayBtn" aria-label="Vorheriger Tag">
+              <svg aria-hidden="true"><use href="#i-prev"/></svg>
+            </button>
+            <button type="button" class="date-label" id="todayLabel" aria-live="polite" disabled>Heute</button>
+            <button type="button" class="nav-chevron" id="nextDayBtn" aria-label="Nächster Tag" disabled>
+              <svg aria-hidden="true"><use href="#i-next"/></svg>
+            </button>
+          </div>
+          <button type="button" class="today-pill" id="jumpTodayBtn" hidden>Heute</button>
         </div>
 
         <p class="kcal-line">
@@ -78,12 +92,32 @@
       </article>
 
       <h2 class="section-title">Mahlzeiten</h2>
-      <ul class="meals" id="mealList" aria-label="Heutige Mahlzeiten"></ul>
+      <ul class="meals" id="mealList" aria-label="Erfasste Mahlzeiten"></ul>
       <p class="empty" id="emptyState">Noch nichts erfasst. Mach ein Foto oder beschreibe deine Mahlzeit.</p>
     </section>
 
     <!-- ============ BERICHT ============ -->
     <section id="view-report" class="view" role="tabpanel" aria-labelledby="tab-report" hidden>
+      <!-- Smart 7-Day Rolling Average (active days only) -->
+      <article class="card rolling-card" aria-labelledby="rollingHeading">
+        <div class="rolling-head">
+          <span class="eyebrow" id="rollingHeading">7-Tage-Schnitt</span>
+          <span class="rolling-sample" id="rollingSample">Keine aktiven Tage</span>
+        </div>
+        <div class="rolling-grid">
+          <div class="rolling-metric">
+            <span class="rolling-label">Ø Kalorien</span>
+            <span class="rolling-value" id="rollingKcal">–</span>
+            <span class="rolling-delta" id="rollingKcalDelta">Ziel 3.000 kcal</span>
+          </div>
+          <div class="rolling-metric">
+            <span class="rolling-label">Ø Protein</span>
+            <span class="rolling-value" id="rollingProtein">–</span>
+            <span class="rolling-delta" id="rollingProteinDelta">Ziel 180 g</span>
+          </div>
+        </div>
+      </article>
+
       <div class="range-toggle" role="group" aria-label="Zeitraum">
         <button type="button" data-range="7" aria-pressed="true">Woche</button>
         <button type="button" data-range="30" aria-pressed="false">Monat</button>
@@ -93,7 +127,7 @@
         <div class="card stat">
           <span class="stat-label">Ø kcal</span>
           <span class="stat-value" id="avgKcal">–</span>
-          <span class="stat-sub" id="avgKcalSub">pro erfasstem Tag</span>
+          <span class="stat-sub" id="avgKcalSub">pro aktivem Tag</span>
         </div>
         <div class="card stat">
           <span class="stat-label">Ø Protein</span>
@@ -121,7 +155,9 @@
   <nav class="actionbar" aria-label="Mahlzeit erfassen">
     <div class="action-pill glass">
       <button type="button" class="pill-btn" id="photoBtn">
-        <svg aria-hidden="true"><use href="#i-camera"/></svg><span>Foto</span>
+        <span class="spinner" aria-hidden="true"></span>
+        <svg class="btn-icon" aria-hidden="true"><use href="#i-camera"/></svg>
+        <span id="photoBtnLabel">Foto</span>
       </button>
       <span class="pill-divider" aria-hidden="true"></span>
       <button type="button" class="pill-btn" id="textBtn">
@@ -131,7 +167,7 @@
   </nav>
   <input type="file" id="fileInput" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
 
-  <!-- Analyze sheet (photo + text) -->
+  <!-- Analyze sheet (photo + text + 1-Tap KI-Gedächtnis chips) -->
   <dialog class="sheet glass" id="analyzeSheet" closedby="any" aria-labelledby="analyzeTitle">
     <form id="analyzeForm" novalidate>
       <div class="grabber" aria-hidden="true"></div>
@@ -142,11 +178,66 @@
       <figure class="preview" id="previewWrap" hidden>
         <img id="previewImg" alt="Vorschau des aufgenommenen Fotos">
       </figure>
+      <div class="memory-chips-wrap" id="memoryChipsWrap" hidden>
+        <div class="memory-chips" id="memoryChips" role="list" aria-label="Schnellauswahl aus KI-Gedächtnis"></div>
+      </div>
       <label class="visually-hidden" for="analyzeText">Beschreibung</label>
       <textarea id="analyzeText" rows="3" maxlength="1000" enterkeyhint="send" autocomplete="off"></textarea>
       <button type="submit" class="btn btn-primary btn-xl btn-block" id="analyzeBtn">
         <span class="spinner" aria-hidden="true"></span><span class="btn-label">Analysieren</span>
       </button>
+    </form>
+  </dialog>
+
+  <!-- Barcode Portion sheet (OpenFoodFacts hit) -->
+  <dialog class="sheet glass" id="barcodeSheet" closedby="any" aria-labelledby="barcodeTitle">
+    <form id="barcodeForm" novalidate>
+      <div class="grabber" aria-hidden="true"></div>
+      <div class="sheet-head barcode-head">
+        <div class="barcode-title-wrap">
+          <span class="barcode-eyebrow">
+            <svg aria-hidden="true"><use href="#i-barcode"/></svg>
+            <span id="barcodeBrand">Barcode erkannt</span>
+          </span>
+          <h2 id="barcodeTitle">Produkt</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+
+      <p class="barcode-per100" id="barcodePer100">Pro 100 g: 0 kcal · P 0 g · C 0 g · F 0 g</p>
+
+      <div class="portion-preview" aria-live="polite">
+        <div class="portion-kcal"><span id="barcodeKcal">0</span> <small>kcal</small></div>
+        <div class="portion-macros">
+          <span>Protein <strong id="barcodeP">0 g</strong></span>
+          <span>Carbs <strong id="barcodeC">0 g</strong></span>
+          <span>Fett <strong id="barcodeF">0 g</strong></span>
+        </div>
+      </div>
+
+      <div class="portion-controls">
+        <label class="field" for="barcodeGrams">
+          <span>Menge (Gramm)</span>
+          <div class="gram-input-wrap">
+            <input type="text" id="barcodeGrams" name="grams" inputmode="decimal" autocomplete="off" value="100" required>
+            <span class="gram-unit" aria-hidden="true">g</span>
+          </div>
+        </label>
+        <div class="gram-chips" id="barcodeChips" role="group" aria-label="Schnellauswahl Menge"></div>
+      </div>
+
+      <label class="toggle-row" for="barcodeRemember">
+        <span class="toggle-copy">
+          <span class="toggle-title">Für KI merken</span>
+          <span class="toggle-sub">Diese Portion im KI-Gedächtnis speichern</span>
+        </span>
+        <input type="checkbox" switch id="barcodeRemember" name="remember">
+      </label>
+
+      <div class="sheet-actions">
+        <button type="submit" class="btn btn-primary btn-xl btn-block" id="barcodeAddBtn">Hinzufügen</button>
+        <button type="button" class="btn-subtle" id="barcodeFallbackBtn">Stattdessen mit KI prüfen</button>
+      </div>
     </form>
   </dialog>
 
@@ -182,7 +273,7 @@
     </form>
   </dialog>
 
-  <!-- Settings (daily targets + KI-Gedächtnis) -->
+  <!-- Settings (daily targets + KI-Gedächtnis + Daten & Backup) -->
   <dialog class="sheet glass" id="settingsSheet" closedby="any" aria-labelledby="settingsTitle">
     <div class="sheet-stack">
       <div class="grabber" aria-hidden="true"></div>
@@ -214,6 +305,30 @@
         </div>
         <ul class="memory-list" id="memoryList" aria-label="Gemerkte Mahlzeiten"></ul>
         <p class="memory-empty" id="memoryEmpty">Noch keine Mahlzeiten gemerkt. Tippe auf eine Mahlzeit und aktiviere „Für KI merken“.</p>
+      </section>
+
+      <div class="sheet-divider" aria-hidden="true"></div>
+
+      <section class="sheet-section" aria-labelledby="backupHeading">
+        <h3 class="sheet-subhead" id="backupHeading">Daten &amp; Backup</h3>
+        <p class="backup-note">Mahlzeiten, Tagesziele und KI-Gedächtnis lokal als JSON-Datei sichern oder wiederherstellen.</p>
+        <div class="backup-actions">
+          <button type="button" class="btn btn-secondary" id="exportBackupBtn">
+            <svg aria-hidden="true"><use href="#i-download"/></svg><span>Exportieren</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="importBackupBtn">
+            <svg aria-hidden="true"><use href="#i-upload"/></svg><span>Importieren</span>
+          </button>
+        </div>
+        <input type="file" id="importFileInput" class="visually-hidden" accept="application/json,.json" tabindex="-1" aria-hidden="true">
+
+        <div class="import-preview" id="importPreview" hidden>
+          <p class="import-summary" id="importSummary"></p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" id="importCancelBtn">Abbrechen</button>
+            <button type="button" class="btn btn-primary" id="importConfirmBtn">Wiederherstellen</button>
+          </div>
+        </div>
       </section>
     </div>
   </dialog>

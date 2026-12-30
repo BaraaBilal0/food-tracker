@@ -1,5 +1,5 @@
-/* Service worker: network-first app shell with offline fallback. API calls are never cached. */
-const CACHE = 'kalorien-v2';
+/* Service worker: network-first app shell with offline fallback. API & OpenFoodFacts calls are never cached. */
+const CACHE = 'kalorien-v3';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -24,7 +24,14 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.hostname === 'openfoodfacts.org' ||
+    url.hostname.endsWith('.openfoodfacts.org')
+  ) {
+    return;
+  }
 
   event.respondWith(
     fetch(request)

@@ -189,8 +189,70 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  min-block-size: 32px;
   margin-block-end: 8px;
 }
+
+.date-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: -8px;
+}
+
+.nav-chevron {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.nav-chevron::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.nav-chevron svg { inline-size: 18px; block-size: 18px; }
+.nav-chevron:active:not(:disabled) { background: var(--surface-elevated); }
+.nav-chevron:disabled { color: var(--text-3); opacity: 0.35; cursor: default; }
+
+.date-label {
+  min-block-size: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.date-label:not(:disabled) { color: var(--text); }
+.date-label:not(:disabled):active { background: var(--surface-elevated); }
+.date-label:disabled { cursor: default; }
+
+.today-pill {
+  min-block-size: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.today-pill:active { transform: scale(0.95); background: #3a3a3c; }
 
 .kcal-line {
   display: flex;
@@ -408,6 +470,72 @@ main {
 }
 
 /* ---------- Report View (Solid Flat Cards) ---------- */
+.rolling-card {
+  padding: 18px 18px 16px;
+  margin-block-end: 12px;
+}
+
+.rolling-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 14px;
+}
+
+.rolling-sample {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.rolling-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.rolling-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.rolling-metric + .rolling-metric {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--divider);
+}
+
+.rolling-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rolling-value {
+  color: var(--text);
+  font-size: clamp(26px, 7.5vw, 32px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rolling-value small {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+  margin-inline-start: 3px;
+}
+
+.rolling-delta {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .range-toggle {
   display: grid;
   grid-auto-flow: column;
@@ -620,7 +748,30 @@ main {
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
 }
-.btn.loading .spinner { display: inline-block; }
+.btn.loading .spinner,
+.pill-btn.loading .spinner { display: inline-block; }
+.pill-btn.loading .btn-icon { display: none; }
+.pill-btn:disabled { opacity: 0.65; cursor: default; }
+
+.btn-subtle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.btn-subtle:active {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- Floating Bottom Sheets (Smoky Liquid Glass) ---------- */
@@ -875,6 +1026,217 @@ input[type="checkbox"][switch]:focus-visible {
   font-size: 13px;
   line-height: 1.45;
   text-wrap: pretty;
+}
+
+/* ---------- 1-Tap-Log Chip Bar (Text Sheet) ---------- */
+.memory-chips-wrap {
+  margin-inline: calc(var(--pad) * -1);
+  padding-inline: var(--pad);
+}
+
+.memory-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-block: 2px;
+}
+.memory-chips::-webkit-scrollbar { display: none; }
+
+.memory-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-block-size: 38px;
+  max-inline-size: 240px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.memory-chip:focus-visible { outline-offset: -2px; }
+.memory-chip:active {
+  transform: scale(0.96);
+  background: rgba(255, 255, 255, 0.18);
+}
+.memory-chip-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.memory-chip-kcal {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Barcode Portion Bottom Sheet ---------- */
+.barcode-head {
+  align-items: flex-start;
+}
+
+.barcode-title-wrap {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.barcode-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.barcode-eyebrow svg { inline-size: 15px; block-size: 15px; }
+
+.barcode-per100 {
+  margin-block-start: -4px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.portion-preview {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 15px 16px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+
+.portion-kcal {
+  color: var(--text);
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.portion-kcal small {
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.portion-macros {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.portion-macros strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.portion-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gram-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.gram-input-wrap input {
+  padding-inline-end: 36px;
+}
+.gram-unit {
+  position: absolute;
+  inset-inline-end: 14px;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.gram-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gram-chip {
+  min-block-size: 36px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.gram-chip:active { transform: scale(0.96); }
+.gram-chip[aria-pressed="true"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: #000000;
+}
+
+.sheet-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Daten & Backup Section (Settings Sheet) ---------- */
+.backup-note {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.backup-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.import-summary {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Floating Toast Popover (Smoky Liquid Glass) ---------- */
